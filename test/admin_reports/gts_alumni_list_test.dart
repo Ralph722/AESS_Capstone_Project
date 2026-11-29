@@ -95,6 +95,27 @@ List<String> _names(Iterable<GtsListRow> rows) => [
 ];
 
 void main() {
+  group('status filter helpers', () {
+    test('Answered filter toggles the four submitted statuses', () {
+      expect(GtsTracerStatus.answeredFilterOn(const []), isFalse);
+      final on = GtsTracerStatus.withAnsweredFilter(const [], on: true);
+      expect(on, GtsTracerStatus.answeredStatuses);
+      expect(GtsTracerStatus.answeredFilterOn(on), isTrue);
+      final withUntracked = GtsTracerStatus.withAnsweredFilter(
+        [GtsTracerStatus.untrackedRegistered],
+        on: true,
+      );
+      expect(withUntracked, [
+        ...GtsTracerStatus.answeredStatuses,
+        GtsTracerStatus.untrackedRegistered,
+      ]);
+      expect(
+        GtsTracerStatus.withAnsweredFilter(withUntracked, on: false),
+        [GtsTracerStatus.untrackedRegistered],
+      );
+    });
+  });
+
   group('statuses', () {
     test('every active roster alumnus is listed with a tracer status', () {
       final result = _build();
@@ -362,6 +383,36 @@ void main() {
       expect([for (final g in result.groups) g.tally.total], [3, 4]);
     });
 
+    test('by course and batch', () {
+      final result = _build(
+        const GtsListConfig(
+          surveyId: 'w2',
+          subtotalBy: GtsListSubtotal.courseBatch,
+        ),
+      );
+      expect(
+        [for (final g in result.groups) g.label],
+        [
+          'BSCS · 2024',
+          'BSCS · ${DssPolicy.batchNotRecorded}',
+          'BSIT · 2023',
+          'BSIT · 2024',
+        ],
+      );
+      expect(
+        [for (final g in result.groups) g.tally.total],
+        [2, 1, 3, 1],
+      );
+      expect(
+        result.groups.fold<int>(0, (s, g) => s + g.tally.total),
+        result.tally.total,
+      );
+      expect(
+        GtsListTables.groupHeading(GtsListSubtotal.courseBatch),
+        'Course & batch',
+      );
+    });
+
     test('none by default', () {
       expect(_build().groups, isEmpty);
     });
@@ -378,15 +429,20 @@ void main() {
         answerFilters: [
           GtsReportFilter(field: 'ched_18', values: ['Contractual']),
         ],
-        subtotalBy: GtsListSubtotal.course,
+        subtotalBy: GtsListSubtotal.courseBatch,
         sortBy: GtsListConfig.nameColumn,
         sortDescending: true,
         title: 'Employed IT graduates',
       );
       final json = config.toJson();
       expect(json['mode'], 'list');
+      expect(json['subtotalBy'], 'courseBatch');
       expect(GtsListConfig.isList(json), isTrue);
       expect(GtsListConfig.fromJson(json).toJson(), json);
+      expect(
+        GtsListConfig.fromJson(json).subtotalBy,
+        GtsListSubtotal.courseBatch,
+      );
     });
 
     test('latest from any wave stores no wave', () {
@@ -434,6 +490,7 @@ void main() {
       expect(back.chart, GtsListChart.none);
       expect(back.includeTable, isTrue);
       expect(back.includeTally, isTrue);
+      expect(back.includeExplanation, isTrue);
       expect(back.includeUntracked, isTrue);
     });
 
@@ -577,6 +634,93 @@ void main() {
           GtsListTables.sharePoints(section.line(chart.labels[i])!),
         );
       }
+    });
+  });
+
+  group('wave-scoped tallies', () {
+    test('uses assigned pending and publish-time unregistered', () {
+      final result = GtsAlumniList.build(
+        const GtsListConfig(surveyId: 'w2'),
+        roster: roster,
+        responses: responses,
+        waveIds: const ['w2', 'w1'],
+        assignedUserIds: const {'u1', 'u2', 'u3'},
+        snapshot: const [
+          GtsWaveSnapshotMember(memberId: 'm-Jose Rizal', isRegistered: false),
+          GtsWaveSnapshotMember(
+            memberId: 'm-Juan Dela Cruz',
+            isRegistered: true,
+            authUid: 'u1',
+          ),
+        ],
+      );
+      expect(result.waveScoped, isTrue);
+      expect(result.unregisteredApproximate, isFalse);
+      expect(result.tally.assignedCount, 3);
+      expect(result.tally.answered, 3); // u1,u2,u3 submitted w2
+      expect(result.tally.count(GtsTracerStatus.untrackedRegistered), 0);
+      expect(result.tally.count(GtsTracerStatus.untrackedNotRegistered), 1);
+      expect(result.tally.total, 4); // 3 assigned + 1 unregistered
+      expect(result.tally.responseRate, closeTo(1.0, 0.001));
+      final summary = GtsListTables.sections(result).first;
+      expect(summary.note, contains('assigned'));
+      expect(
+        summary.line(GtsListTables.responseRateAssignedLabel)!.count,
+        '3 of 3',
+      );
+    });
+
+    test('without snapshot approximates unregistered via cutoff', () {
+      final late = AlumniMember(
+        id: 'm-late',
+        fullName: 'Late Unreg',
+        course: 'BSIT',
+        studentId: 'S-late',
+        isRegisteredUser: false,
+        createdAt: DateTime(2026, 7, 1),
+      );
+      final early = AlumniMember(
+        id: 'm-early',
+        fullName: 'Early Unreg',
+        course: 'BSIT',
+        studentId: 'S-early',
+        isRegisteredUser: false,
+        createdAt: DateTime(2025, 1, 1),
+      );
+      final result = GtsAlumniList.build(
+        const GtsListConfig(surveyId: 'w2'),
+        roster: [roster.first, early, late],
+        responses: responses,
+        waveIds: const ['w2'],
+        assignedUserIds: const {'u1'},
+        snapshot: const [],
+        waveCutoff: DateTime(2026, 6, 1),
+      );
+      expect(result.waveScoped, isTrue);
+      expect(result.unregisteredApproximate, isTrue);
+      expect(result.tally.count(GtsTracerStatus.untrackedNotRegistered), 1);
+      expect(_names(result.rows), contains('Early Unreg'));
+      expect(_names(result.rows), isNot(contains('Late Unreg')));
+      expect(
+        GtsListTables.sections(result).first.note,
+        contains('approximate'),
+      );
+    });
+
+    test('latest-from-any-wave stays roster-based', () {
+      final result = GtsAlumniList.build(
+        const GtsListConfig(),
+        roster: roster,
+        responses: responses,
+        waveIds: const ['w2', 'w1'],
+        assignedUserIds: const {'u1'},
+      );
+      expect(result.waveScoped, isFalse);
+      expect(result.tally.assignedCount, isNull);
+      expect(
+        result.tally.total,
+        greaterThan(result.tally.answered),
+      );
     });
   });
 }

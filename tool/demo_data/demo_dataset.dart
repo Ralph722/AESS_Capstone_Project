@@ -174,6 +174,13 @@ class DemoDataset {
     return list.isEmpty ? null : list.last;
   }
 
+  /// Roster members who were not yet registered when [wave] opened (publish
+  /// snapshot semantics used by List Builder seed).
+  int unregisteredAtPublish(DemoWave wave) => [
+    for (final m in rosterMembers)
+      if (m.registeredAt == null || m.registeredAt!.isAfter(wave.openAt)) m,
+  ].length;
+
   /// A wave is assigned to everyone registered before it closes: at publish
   /// time for those already registered, otherwise when their registration
   /// links the roster row (the database's auto-assign). Those without a

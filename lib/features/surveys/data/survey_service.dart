@@ -686,6 +686,16 @@ class SurveyService {
       throw Exception('Error publishing survey: $e');
     }
 
+    // Freeze roster membership / registration once at first publish.
+    try {
+      await _supabase.rpc(
+        'capture_survey_roster_snapshot',
+        params: {'p_survey_id': surveyId},
+      );
+    } catch (_) {
+      // Assignments already saved; list tallies fall back without a snapshot.
+    }
+
     _notifyCatalogChanged();
     unawaited(
       _audit.logAction(

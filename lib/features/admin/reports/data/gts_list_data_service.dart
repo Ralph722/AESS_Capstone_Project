@@ -3,6 +3,21 @@ import 'package:alumni_system/core/utils/supabase_paging.dart';
 import 'package:alumni_system/features/admin/reports/application/gts_alumni_list.dart';
 import 'package:alumni_system/features/alumni/tracer/models/tracer_profile_model.dart';
 
+/// One alumni list row frozen at survey first-publish.
+class GtsRosterSnapshotRow {
+  const GtsRosterSnapshotRow({
+    required this.memberId,
+    required this.isRegistered,
+    this.authUid,
+    this.capturedAt,
+  });
+
+  final String memberId;
+  final bool isRegistered;
+  final String? authUid;
+  final DateTime? capturedAt;
+}
+
 /// Loads submitted CHED GTS responses with every answer for alumni lists.
 /// Reads `survey_responses` under the existing admin RLS policy.
 class GtsListDataService {
@@ -23,6 +38,53 @@ class GtsListDataService {
           .range(from, to),
     );
     return responsesFromRows(rows);
+  }
+
+  /// Auth user ids assigned to [surveyId] (registered assignees).
+  Future<Set<String>> loadAssignedUserIds(String surveyId) async {
+    final id = surveyId.trim();
+    if (id.isEmpty) return const {};
+    final rows = await fetchAllPages(
+      (from, to) => _supabase
+          .from('survey_assignments')
+          .select('user_id')
+          .eq('survey_id', id)
+          .order('user_id')
+          .range(from, to),
+    );
+    return {
+      for (final row in rows)
+        if ((row['user_id']?.toString() ?? '').trim().isNotEmpty)
+          row['user_id'].toString().trim(),
+    };
+  }
+
+  /// Publish-time roster snapshot for [surveyId], or empty when none exists.
+  Future<List<GtsRosterSnapshotRow>> loadRosterSnapshot(String surveyId) async {
+    final id = surveyId.trim();
+    if (id.isEmpty) return const [];
+    final rows = await fetchAllPages(
+      (from, to) => _supabase
+          .from('survey_roster_snapshots')
+          .select('member_id, is_registered, auth_uid, captured_at')
+          .eq('survey_id', id)
+          .order('member_id')
+          .range(from, to),
+    );
+    return [
+      for (final row in rows)
+        if ((row['member_id']?.toString() ?? '').trim().isNotEmpty)
+          GtsRosterSnapshotRow(
+            memberId: row['member_id'].toString().trim(),
+            isRegistered: row['is_registered'] == true,
+            authUid: (row['auth_uid']?.toString() ?? '').trim().isEmpty
+                ? null
+                : row['auth_uid'].toString().trim(),
+            capturedAt: DateTime.tryParse(
+              row['captured_at']?.toString() ?? '',
+            ),
+          ),
+    ];
   }
 
   /// Section A fields on `users`. Employment columns are not loaded: sections

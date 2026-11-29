@@ -2,6 +2,16 @@
 
 Status: **done** — all 7 phases complete (2026-10-14).
 
+**Wave-scoped tallies (2026-11-29):** When Scope picks a **single tracer
+wave**, Summary / Tracer status use that wave’s **assignments** plus
+**publish-time roster snapshot** (`survey_roster_snapshots`): Total =
+assigned + unregistered-at-publish; response rate = answered ÷ assigned;
+Untracked–registered = assigned pending; Untracked–not-registered = snapshot
+unregistered (or a labeled cutoff approximation if no snapshot). **Latest
+from any wave** still uses today’s full active roster. Demo seed writes
+snapshots per wave so defense can switch waves and see different unregistered
+counts.
+
 Progress:
 
 - Phase 1 (list logic and tally): done. `GtsListConfig` +
@@ -38,13 +48,13 @@ Progress:
 - Phase 4 (downloads): done. `GtsListExportService`
   (`data/gts_list_export_service.dart`): Excel (tabs "Alumni list" and
   "Columns" with each column's full question), CSV (`CsvSafe`, UTF-8 BOM) and
-  PDF (A4 landscape, status chart, list capped at 1,000 rows with a note,
-  small print and a note past 10 columns, RA 10173 footer on every page). All
-  three print the same `GtsListTables` layout: about lines (wave, alumni,
-  filters, order, generated, privacy notice), the list, one blank row, then
-  the tally blocks (one per batch/course when subtotalled, overall last).
-  Downloads ask for the existing personal-data confirmation first; the
-  preview warns when a list is wider than 10 columns. Tests in
+  PDF (portrait A4; charts as graphics; list capped at 1,000 rows with a
+  note; alumni table omitted past 8 columns with a CSV/Excel note,
+  RA 10173 footer on every page). CSV/Excel keep chart values as number
+  tables plus a note that graphics are PDF-only. All three share the same
+  `GtsListTables` layout: about lines, optional explanation/charts/list,
+  then tally. Downloads ask for personal-data confirmation first; the
+  preview warns when a list is wider than 8 columns. Tests in
   `test/admin_reports/gts_list_export_test.dart` (CSV = Excel, PDF text).
 - Phase 5 (templates and saved reports): done. Four ready-made lists
   (`application/gts_list_templates.dart`): employment status of all alumni,
@@ -253,10 +263,12 @@ Batch, course, tracer status (multi-select), and any single-choice CHED answer
 - Excel (best for wide lists), CSV and PDF from one result.
 - Tally below the table after one blank row: label, count, share. In the PDF, a
   small table under the list.
-- PDF landscape; warns when more than about 10 columns; existing 1,000-row PDF
-  cap applies (Excel/CSV always complete). CSV through `CsvSafe`.
+- PDF portrait A4; omits the alumni table past 8 columns (explanation /
+  charts / tally still print) and points admins to CSV/Excel; 1,000-row PDF
+  cap still applies (Excel/CSV always complete). CSV through `CsvSafe`.
 - Chart in list mode: bar or donut of the tracer-status tally (including the
-  untracked groups), using the existing chart code.
+  untracked groups). PDF draws the chart; CSV/Excel list the same values
+  with a short “graphics are in the PDF” note.
 - On-screen preview: 50 rows per page with prev/next, tally rows always visible.
 
 ### 4.9 Templates

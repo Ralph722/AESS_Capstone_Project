@@ -12,6 +12,15 @@ Goal: realistic CHED GTS tracer data that exercises every DSS case (sample
 sizes, multiple waves, Q17 causes, Q29 "Others", group mapping, outcomes),
 without ever touching the live project.
 
+**Publish roster snapshots:** After linking accounts, the seed inserts
+`survey_roster_snapshots` for every demo wave using each member’s
+`registeredAt` vs the wave `openAt`, so List Builder wave-scoped tallies show
+different unregistered counts on older vs newer tracers (defense demo).
+Requires migration `20261129020000_survey_roster_snapshots.sql`. If the
+migration was applied after an existing seed, run
+`dart run tool/demo_data/seed_demo.dart --backfill-snapshots --confirm-demo`
+(instead of a full reset) to write those rows.
+
 ## Decisions
 
 - Two layers: an offline demo dataset with tests, and a separate hosted demo

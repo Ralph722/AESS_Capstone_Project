@@ -5,11 +5,13 @@
 //   dart run tool/demo_data/seed_demo.dart --seed --confirm-demo
 //   dart run tool/demo_data/seed_demo.dart --reset --confirm-demo
 //   dart run tool/demo_data/seed_demo.dart --admin-password --confirm-demo
+//   dart run tool/demo_data/seed_demo.dart --backfill-snapshots --confirm-demo
 //
 // Reads only supabase/.env.demo. Refuses to touch the live project or any
 // database that holds accounts outside the demo email domain. --seed replays
 // the history from the roster import, so it needs a project without demo
-// data: run --reset first.
+// data: run --reset first. --backfill-snapshots writes publish roster
+// snapshots for existing demo waves without a full reseed.
 import 'dart:io';
 
 import 'package:alumni_system/features/auth/data/password_policy.dart';
@@ -42,9 +44,18 @@ Future<void> _run(List<String> args) async {
   final seed = args.contains('--seed');
   final reset = args.contains('--reset');
   final adminPassword = args.contains('--admin-password');
-  if ([dryRun, seed, reset, adminPassword].where((m) => m).length != 1) {
+  final backfillSnapshots = args.contains('--backfill-snapshots');
+  if ([
+        dryRun,
+        seed,
+        reset,
+        adminPassword,
+        backfillSnapshots,
+      ].where((m) => m).length !=
+      1) {
     _fail(
-      'Choose exactly one of --dry-run, --seed, --reset or --admin-password.',
+      'Choose exactly one of --dry-run, --seed, --reset, --admin-password, '
+      'or --backfill-snapshots.',
     );
   }
 
@@ -82,6 +93,8 @@ Future<void> _run(List<String> args) async {
       await _seed(client, dataset, users);
     } else if (adminPassword) {
       await _setAdminPassword(client, users);
+    } else if (backfillSnapshots) {
+      await _backfillSnapshots(client, dataset);
     } else {
       await _reset(client, dataset, users, target.projectRef);
     }
@@ -273,9 +286,34 @@ Future<void> _seed(
           'is_registered_user': true,
           'auth_uid': userIds[m.key],
           'registered_email': m.email!.toLowerCase(),
+          'registered_at': _iso(m.registeredAt!),
         })
         .eq('id', rosterIds[m.studentId]!);
   });
+
+  stdout.writeln(
+    '4b/9 Freezing publish roster snapshots (registration as of each '
+    'wave open)...',
+  );
+  final snapshotRows = [
+    for (final w in dataset.waves)
+      for (final m in dataset.rosterMembers)
+        if (rosterIds[m.studentId] != null)
+          {
+            'survey_id': w.id,
+            'member_id': rosterIds[m.studentId],
+            'is_registered':
+                m.registeredAt != null && !m.registeredAt!.isAfter(w.openAt),
+            'auth_uid':
+                m.registeredAt != null && !m.registeredAt!.isAfter(w.openAt)
+                ? userIds[m.key]
+                : null,
+            'captured_at': _iso(w.openAt),
+          },
+  ];
+  for (final chunk in _rowChunks(snapshotRows, 100)) {
+    await client.from('survey_roster_snapshots').insert(chunk);
+  }
 
   stdout.writeln('5/9 Onboarding (profile, roster contact details)...');
   final profileRows = {
@@ -600,6 +638,68 @@ Future<void> _printSeedSummary(
       'by the database auto-assign and were added by the seed.',
     );
   }
+}
+
+/// Rebuilds [survey_roster_snapshots] for demo waves from offline
+/// [DemoMember.registeredAt] vs each wave's [DemoWave.openAt], mapped to
+/// existing `DEMO-` roster rows. Safe to re-run (replaces demo wave rows).
+Future<void> _backfillSnapshots(
+  SupabaseClient client,
+  DemoDataset dataset,
+) async {
+  stdout.writeln('Backfilling publish roster snapshots for demo waves...');
+  final rosterRows = _checkedRows(
+    await client
+        .from('alumni_members')
+        .select('id, student_id, auth_uid')
+        .like('student_id', '$demoStudentIdPrefix%'),
+    'alumni_members',
+  );
+  final rosterIds = <String, String>{
+    for (final r in rosterRows) r['student_id'] as String: r['id'] as String,
+  };
+  final authByStudent = <String, String?>{
+    for (final r in rosterRows)
+      r['student_id'] as String: r['auth_uid'] as String?,
+  };
+  if (rosterIds.isEmpty) {
+    _fail('No DEMO- roster rows found. Seed the demo project first.');
+  }
+
+  final waveIds = [for (final w in dataset.waves) w.id];
+  for (final id in waveIds) {
+    await client.from('survey_roster_snapshots').delete().eq('survey_id', id);
+  }
+
+  final snapshotRows = <Map<String, dynamic>>[];
+  for (final w in dataset.waves) {
+    var unregistered = 0;
+    for (final m in dataset.rosterMembers) {
+      final memberId = rosterIds[m.studentId];
+      if (memberId == null) continue;
+      final wasRegistered =
+          m.registeredAt != null && !m.registeredAt!.isAfter(w.openAt);
+      if (!wasRegistered) unregistered++;
+      snapshotRows.add({
+        'survey_id': w.id,
+        'member_id': memberId,
+        'is_registered': wasRegistered,
+        'auth_uid': wasRegistered ? authByStudent[m.studentId] : null,
+        'captured_at': _iso(w.openAt),
+      });
+    }
+    stdout.writeln(
+      '  ${w.title}: unregistered at publish = $unregistered '
+      '(of ${dataset.rosterMembers.length} roster)',
+    );
+  }
+  for (final chunk in _rowChunks(snapshotRows, 100)) {
+    await client.from('survey_roster_snapshots').insert(chunk);
+  }
+  stdout.writeln(
+    'Wrote ${snapshotRows.length} snapshot rows. Hot restart the app and '
+    'switch waves in List Builder to see different Untracked – not registered.',
+  );
 }
 
 String _iso(DateTime d) => d.toUtc().toIso8601String();

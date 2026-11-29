@@ -63,6 +63,8 @@ abstract final class GtsListTables {
   static const latestWave = 'Latest answer from any wave';
   static const totalLabel = 'Total alumni';
   static const responseRateLabel = 'Response rate (answered ÷ total)';
+  static const responseRateAssignedLabel =
+      'Response rate (answered ÷ assigned)';
   static const employmentRateLabel =
       'Employment rate (Employed ÷ answered this question)';
   static const answeredQuestionLabel = 'Answered this question';
@@ -87,6 +89,13 @@ abstract final class GtsListTables {
 
   static const _rosterShareNote =
       'Shares are of alumni on the alumni list.';
+  static const _waveCohortShareNote =
+      'Shares are of this tracer wave\'s cohort (assigned plus unregistered '
+      'at publish). Response rate uses assigned alumni only.';
+  static const _waveApproxUnregisteredNote =
+      'Unregistered counts approximate today\'s registration for alumni '
+      'already on the list when this wave opened or was published. '
+      'A publish snapshot was not available.';
   static const _questionShareNote =
       'Shares are of alumni on the alumni list who answered this '
       'question. Alumni who were not asked it are left out.';
@@ -104,11 +113,19 @@ abstract final class GtsListTables {
     required GtsListTally tally,
     required List<GtsListRow> rows,
     required GtsListConfig config,
+    bool waveScoped = false,
+    bool unregisteredApproximate = false,
   }) {
+    final rateBase = tally.assignedCount ?? tally.total;
+    final summaryNote = waveScoped
+        ? (unregisteredApproximate
+              ? '$_waveCohortShareNote $_waveApproxUnregisteredNote'
+              : _waveCohortShareNote)
+        : _rosterShareNote;
     final blocks = <GtsTallySection>[
       GtsTallySection(
         title: 'Summary',
-        note: _rosterShareNote,
+        note: summaryNote,
         lines: [
           GtsTallyLine(
             totalLabel,
@@ -117,8 +134,8 @@ abstract final class GtsListTables {
             isTotal: true,
           ),
           GtsTallyLine(
-            responseRateLabel,
-            '${tally.answered} of ${tally.total}',
+            waveScoped ? responseRateAssignedLabel : responseRateLabel,
+            '${tally.answered} of $rateBase',
             percent(tally.responseRate),
             isRate: true,
           ),
@@ -130,7 +147,7 @@ abstract final class GtsListTables {
       blocks.add(
         GtsTallySection(
           title: 'Tracer status',
-          note: _rosterShareNote,
+          note: summaryNote,
           lines: [
             GtsTallyLine(
               GtsListColumns.answeredLabel,
@@ -228,6 +245,7 @@ abstract final class GtsListTables {
   static String groupHeading(GtsListSubtotal by) => switch (by) {
     GtsListSubtotal.batch => 'Batch',
     GtsListSubtotal.course => 'Course',
+    GtsListSubtotal.courseBatch => 'Course & batch',
     GtsListSubtotal.none => '',
   };
 
@@ -318,6 +336,8 @@ abstract final class GtsListTables {
       tally: result.tally,
       rows: result.rows,
       config: result.config,
+      waveScoped: result.waveScoped,
+      unregisteredApproximate: result.unregisteredApproximate,
     )) {
       if (section.title == 'Summary' || section.title == 'Tracer status') {
         continue;
@@ -337,11 +357,19 @@ abstract final class GtsListTables {
       tally: result.tally,
       rows: result.rows,
       config: result.config,
+      waveScoped: result.waveScoped,
+      unregisteredApproximate: result.unregisteredApproximate,
     );
     if (result.groups.isEmpty) return overall;
     final perGroup = [
       for (final g in result.groups)
-        sectionsFor(tally: g.tally, rows: g.rows, config: result.config),
+        sectionsFor(
+          tally: g.tally,
+          rows: g.rows,
+          config: result.config,
+          waveScoped: result.waveScoped,
+          unregisteredApproximate: result.unregisteredApproximate,
+        ),
     ];
     return [
       for (var i = 0; i < overall.length; i++)

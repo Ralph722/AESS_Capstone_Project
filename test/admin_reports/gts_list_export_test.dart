@@ -8,6 +8,7 @@ import 'package:syncfusion_flutter_pdf/pdf.dart'
 import 'package:alumni_system/core/utils/personal_data_notice.dart';
 import 'package:alumni_system/features/admin/reports/application/gts_alumni_list.dart';
 import 'package:alumni_system/features/admin/reports/application/gts_list_tables.dart';
+import 'package:alumni_system/features/admin/reports/data/gts_list_data_service.dart';
 import 'package:alumni_system/features/admin/reports/data/gts_list_export_service.dart';
 import 'package:alumni_system/features/admin/reports/models/custom_report_template.dart';
 import 'package:alumni_system/features/admin/reports/models/gts_list_config.dart';
@@ -127,6 +128,18 @@ void main() {
       expect(rows, contains(equals(['Answers from', 'Tracer 2026'])));
       expect(rows, contains(equals(['Privacy', personalDataNotice])));
       expect(rows, contains(equals(['Explanation'])));
+      expect(
+        _csv(
+          _build(
+            config: const GtsListConfig(
+              surveyId: 'w2',
+              chart: GtsListChart.none,
+              includeExplanation: false,
+            ),
+          ),
+        ),
+        isNot(contains(equals(['Explanation']))),
+      );
       final headers = GtsListTables.headers(r);
       final header = rows.indexWhere(
         (row) => row.join('\u0000') == headers.join('\u0000'),
@@ -177,6 +190,26 @@ void main() {
           ]),
         ),
       );
+    });
+
+    test('CSV and Excel list chart values with a PDF-graphics note', () {
+      final r = _build(
+        config: const GtsListConfig(
+          surveyId: 'w2',
+          chart: GtsListChart.bars,
+          includeTable: false,
+          includeTally: false,
+          columns: ['name'],
+        ),
+      );
+      final csv = _csv(r);
+      expect(
+        csv,
+        contains(equals([GtsListExportService.chartSpreadsheetNote])),
+      );
+      expect(csv, contains(equals(['Category', 'Percent'])));
+      expect(csv, contains(equals(['Answered', '60'])));
+      expect(_excel(r), csv);
     });
 
     test('tally counts are numbers in Excel', () {
@@ -243,7 +276,7 @@ void main() {
       );
     });
 
-    test('wide-column PDFs still use landscape', () async {
+    test('wide-column PDFs stay portrait and omit the alumni table', () async {
       const wideColumns = [
         'year_graduated',
         'untracked_name',
@@ -259,19 +292,19 @@ void main() {
         'ched_19',
       ];
       expect(wideColumns.length, greaterThan(GtsListExportService.pdfWideColumns));
-      final bytes = await GtsListExportService.toPdf(
-        _build(
-          config: const GtsListConfig(
-            surveyId: 'w2',
-            chart: GtsListChart.none,
-            columns: wideColumns,
-          ),
+      final result = _build(
+        config: const GtsListConfig(
+          surveyId: 'w2',
+          chart: GtsListChart.none,
+          columns: wideColumns,
         ),
       );
-      expect(
-        latin1.decode(bytes),
-        matches(RegExp(r'/MediaBox\s*\[\s*0\s+0\s+841\.8')),
-      );
+      final bytes = await GtsListExportService.toPdf(result);
+      final raw = latin1.decode(bytes);
+      expect(raw, matches(RegExp(r'/MediaBox\s*\[\s*0\s+0\s+595\.2')));
+      final text = await _pdfText(result);
+      expect(text, contains(GtsListExportService.pdfTableOmittedNote));
+      expect(text, isNot(contains('Juan Dela Cruz')));
     });
   });
 
@@ -304,14 +337,18 @@ void main() {
       expect(text, contains('1100'));
     });
 
-    test('wide lists warn in the PDF', () async {
+    test('wide lists omit the alumni table in the PDF', () async {
       final r = _build(
         config: GtsListConfig(
           surveyId: 'w2',
+          chart: GtsListChart.none,
           columns: ['name', for (var i = 1; i <= 12; i++) 'ched_$i'],
         ),
       );
-      expect(await _pdfText(r), contains('Excel is easier to read'));
+      final text = await _pdfText(r);
+      expect(text, contains(GtsListExportService.pdfTableOmittedNote));
+      expect(text, isNot(contains('Juan Dela Cruz')));
+      expect(GtsListExportService.toCsv(r), contains('Juan Dela Cruz'));
     });
 
     test('off-roster responders are explained', () {
@@ -394,6 +431,18 @@ void main() {
               ],
               roster: _roster,
               loadResponses: (ids) async => _responses,
+              loadAssignedUserIds: (_) async => {
+                for (final m in _roster)
+                  if ((m.authUid ?? '').isNotEmpty) m.authUid!,
+              },
+              loadRosterSnapshot: (_) async => [
+                for (final m in _roster)
+                  GtsRosterSnapshotRow(
+                    memberId: m.id,
+                    isRegistered: m.isRegisteredUser,
+                    authUid: m.authUid,
+                  ),
+              ],
             ),
           ),
         ),

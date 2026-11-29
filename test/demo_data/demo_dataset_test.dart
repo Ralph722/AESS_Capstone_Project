@@ -53,6 +53,18 @@ void main() {
     expect(dataset.hostedResponses, hasLength(221));
   });
 
+  test('publish-time unregistered counts differ across waves', () {
+    final w2024 = dataset.waveByKey('w2024');
+    final w2025 = dataset.waveByKey('w2025');
+    final w2026 = dataset.waveByKey('w2026');
+    final u2024 = dataset.unregisteredAtPublish(w2024);
+    final u2025 = dataset.unregisteredAtPublish(w2025);
+    final u2026 = dataset.unregisteredAtPublish(w2026);
+    expect(u2024, greaterThan(u2025));
+    expect(u2025, greaterThanOrEqualTo(u2026));
+    expect(u2024, greaterThan(40));
+  });
+
   test('the hosted demo leaves out respondents off the roster', () {
     expect(dataset.hostedAccounts.every((m) => m.onRoster), isTrue);
     expect(

@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:alumni_system/features/admin/reports/application/gts_alumni_list.dart';
 import 'package:alumni_system/features/admin/reports/application/gts_list_columns.dart';
 import 'package:alumni_system/features/admin/reports/application/gts_list_templates.dart';
+import 'package:alumni_system/features/admin/reports/data/gts_list_data_service.dart';
 import 'package:alumni_system/features/admin/reports/data/gts_saved_report_service.dart';
 import 'package:alumni_system/features/admin/reports/models/gts_list_config.dart';
 import 'package:alumni_system/features/admin/reports/models/gts_report_config.dart';
@@ -104,6 +105,18 @@ Future<void> _pumpList(
             waves: _waves,
             roster: _roster,
             loadResponses: (_) async => const <GtsListResponse>[],
+            loadAssignedUserIds: (_) async => {
+              for (final m in _roster)
+                if ((m.authUid ?? '').isNotEmpty) m.authUid!,
+            },
+            loadRosterSnapshot: (_) async => [
+              for (final m in _roster)
+                GtsRosterSnapshotRow(
+                  memberId: m.id,
+                  isRegistered: m.isRegisteredUser,
+                  authUid: m.authUid,
+                ),
+            ],
             savedReports: store,
             onConfigChanged: changes?.add,
             onOpenChanged: opened?.add,
@@ -316,12 +329,48 @@ void main() {
       expect(changes.last.statuses, t.config.statuses);
       expect(find.textContaining(t.summary), findsOneWidget);
       expect(find.byTooltip('Back to custom list'), findsOneWidget);
+      expect(find.byTooltip('Delete saved template'), findsNothing);
 
       await tester.tap(find.byTooltip('Back to custom list'));
       await tester.pumpAndSettle();
       expect(changes.last.templateKey, isNull);
       expect(find.byTooltip('Back to custom list'), findsNothing);
       expect(find.text('Custom list'), findsWidgets);
+    });
+
+    testWidgets('deleting a saved template removes it and returns to custom', (
+      tester,
+    ) async {
+      final store = _FakeStore()
+        ..add(
+          'Disposable list',
+          const GtsListConfig(
+            surveyId: 'w2',
+            title: 'Disposable list',
+          ).toJson(),
+        );
+      final changes = <GtsListConfig>[];
+      final opened = <GtsSavedReport?>[];
+      await _pumpList(
+        tester,
+        store: store,
+        changes: changes,
+        opened: opened,
+      );
+      await _openReadyMade(tester, 'Disposable list');
+      expect(find.byTooltip('Delete saved template'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Delete saved template'));
+      await tester.pumpAndSettle();
+      expect(find.text('Delete template?'), findsOneWidget);
+      await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+      await tester.pumpAndSettle();
+
+      expect(store.reports, isEmpty);
+      expect(changes.last.templateKey, isNull);
+      expect(opened.last, isNull);
+      expect(find.byTooltip('Delete saved template'), findsNothing);
+      expect(find.textContaining('Deleted template'), findsOneWidget);
     });
 
     testWidgets('summary reports are not listed in ready-made', (tester) async {

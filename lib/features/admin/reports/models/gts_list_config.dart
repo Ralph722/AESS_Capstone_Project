@@ -35,6 +35,41 @@ enum GtsTracerStatus {
   /// Counted in the list's total alumni (the alumni list in scope).
   bool get onRoster => this != offRoster;
 
+  /// Roster submitters (item 16 may still be missing). Used by the Answered
+  /// filter chip; employment detail stays on answer filters.
+  static const answeredStatuses = [
+    employed,
+    notEmployed,
+    neverEmployed,
+    statusNotGiven,
+  ];
+
+  /// Coverage chips in Filters (not the fine-grained employment statuses).
+  static const filterChips = [
+    untrackedRegistered,
+    untrackedNotRegistered,
+    offRoster,
+  ];
+
+  /// True when [statuses] includes every [answeredStatuses] value.
+  static bool answeredFilterOn(Iterable<GtsTracerStatus> statuses) {
+    final set = statuses.toSet();
+    return answeredStatuses.every(set.contains);
+  }
+
+  /// Add or remove [answeredStatuses] while keeping other selected statuses.
+  static List<GtsTracerStatus> withAnsweredFilter(
+    Iterable<GtsTracerStatus> statuses, {
+    required bool on,
+  }) {
+    final kept = [
+      for (final s in statuses)
+        if (!answeredStatuses.contains(s)) s,
+    ];
+    if (!on) return kept;
+    return [...answeredStatuses, ...kept];
+  }
+
   static GtsTracerStatus? byName(Object? raw) {
     for (final s in values) {
       if (s.name == raw) return s;
@@ -44,7 +79,7 @@ enum GtsTracerStatus {
 }
 
 /// Subtotal tallies under each group of rows.
-enum GtsListSubtotal { none, batch, course }
+enum GtsListSubtotal { none, batch, course, courseBatch }
 
 /// Chart style for alumni-list distributions.
 enum GtsListChart {
@@ -74,6 +109,7 @@ class GtsListConfig {
     this.chart = GtsListChart.bars,
     this.includeTable = true,
     this.includeTally = true,
+    this.includeExplanation = true,
     this.includeUntracked = true,
     this.version = currentVersion,
     this.templateKey,
@@ -144,6 +180,9 @@ class GtsListConfig {
   /// The column tally in the preview and the export.
   final bool includeTally;
 
+  /// The narrative explanation in the preview and the export.
+  final bool includeExplanation;
+
   /// When false, alumni who have not submitted the tracer are hidden.
   final bool includeUntracked;
 
@@ -168,6 +207,7 @@ class GtsListConfig {
     GtsListChart? chart,
     bool? includeTable,
     bool? includeTally,
+    bool? includeExplanation,
     bool? includeUntracked,
     String? templateKey,
     bool clearTemplateKey = false,
@@ -187,6 +227,7 @@ class GtsListConfig {
     chart: chart ?? this.chart,
     includeTable: includeTable ?? this.includeTable,
     includeTally: includeTally ?? this.includeTally,
+    includeExplanation: includeExplanation ?? this.includeExplanation,
     includeUntracked: includeUntracked ?? this.includeUntracked,
     templateKey: clearTemplateKey ? null : (templateKey ?? this.templateKey),
     title: title ?? this.title,
@@ -211,6 +252,7 @@ class GtsListConfig {
     'chart': chart.name,
     'includeTable': includeTable,
     'includeTally': includeTally,
+    'includeExplanation': includeExplanation,
     'includeUntracked': includeUntracked,
   };
 
@@ -287,6 +329,7 @@ class GtsListConfig {
       ),
       includeTable: json['includeTable'] != false,
       includeTally: json['includeTally'] != false,
+      includeExplanation: json['includeExplanation'] != false,
       includeUntracked: json['includeUntracked'] != false,
     );
   }

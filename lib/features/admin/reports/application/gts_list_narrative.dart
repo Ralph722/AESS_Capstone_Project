@@ -16,8 +16,27 @@ abstract final class GtsListNarrative {
     final tally = result.tally;
     final rate = GtsListTables.percent(tally.responseRate);
     final asOf = _asOf.format(result.generatedAt.toLocal());
-    final buffer = StringBuffer()
-      ..writeln(
+    final rateBase = tally.assignedCount ?? tally.total;
+    final buffer = StringBuffer();
+    if (result.waveScoped) {
+      buffer.writeln(
+        'This report covers ${tally.total} alumni in this tracer wave\'s '
+        'cohort (assigned registered alumni plus unregistered alumni '
+        '${result.unregisteredApproximate ? 'estimated for' : 'frozen at'} '
+        'publish). Answers are taken from ${GtsListTables.scope(result)}. '
+        '${tally.answered} of ${tally.assignedCount ?? rateBase} assigned '
+        'alumni submitted the tracer, a response rate of $rate. The '
+        'response rate is calculated by dividing those who submitted '
+        '(${tally.answered}) by assigned alumni ($rateBase).',
+      );
+      if (result.unregisteredApproximate) {
+        buffer.writeln(
+          'Unregistered counts approximate today\'s registration for alumni '
+          'already on the list when this wave opened or was published.',
+        );
+      }
+    } else {
+      buffer.writeln(
         'This report covers ${tally.total} alumni on the alumni list. '
         'Answers are taken from ${GtsListTables.scope(result)}. '
         '${tally.answered} of these alumni submitted the tracer, a response '
@@ -25,6 +44,7 @@ abstract final class GtsListNarrative {
         'number who submitted the tracer (${tally.answered}) by the number '
         'of alumni on the alumni list (${tally.total}).',
       );
+    }
 
     for (final section in GtsListTables.sections(result)) {
       if (section.title == 'Summary') continue;

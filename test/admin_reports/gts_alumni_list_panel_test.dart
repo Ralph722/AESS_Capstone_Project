@@ -67,6 +67,20 @@ final _responses = [
   _response('u4', 'w1', {'ched_16': 'Yes', 'ched_19': 'Nurse'}),
 ];
 
+Set<String> _assignedOf(List<AlumniMember> roster) => {
+  for (final m in roster)
+    if ((m.authUid ?? '').trim().isNotEmpty) m.authUid!.trim(),
+};
+
+List<GtsRosterSnapshotRow> _snapshotOf(List<AlumniMember> roster) => [
+  for (final m in roster)
+    GtsRosterSnapshotRow(
+      memberId: m.id,
+      isRegistered: m.isRegisteredUser,
+      authUid: m.authUid,
+    ),
+];
+
 Future<List<List<String>>> _pump(
   WidgetTester tester, {
   List<AlumniMember>? roster,
@@ -75,6 +89,7 @@ Future<List<List<String>>> _pump(
   List<GtsListConfig>? changes,
 }) async {
   final calls = <List<String>>[];
+  final members = roster ?? _roster;
   tester.view.physicalSize = const Size(1600, 4000);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
@@ -84,7 +99,7 @@ Future<List<List<String>>> _pump(
         body: SingleChildScrollView(
           child: GtsAlumniListPanel(
             waves: _waves,
-            roster: roster ?? _roster,
+            roster: members,
             initialConfig: initial,
             onConfigChanged: changes?.add,
             loadResponses:
@@ -96,6 +111,8 @@ Future<List<List<String>>> _pump(
                       if (ids.contains(r.surveyId)) r,
                   ];
                 },
+            loadAssignedUserIds: (_) async => _assignedOf(members),
+            loadRosterSnapshot: (_) async => _snapshotOf(members),
           ),
         ),
       ),
@@ -280,9 +297,10 @@ void main() {
       expect(_inTable('Juan Dela Cruz'), findsOneWidget);
       expect(_inTable('Answered'), findsWidgets);
       expect(find.text(GtsListTables.totalLabel), findsOneWidget);
-      expect(find.text('3 of 5'), findsOneWidget);
+      // Wave-scoped: answered ÷ assigned (4 registered assignees; Jose via snapshot).
+      expect(find.text('3 of 4'), findsOneWidget);
       expect(
-        find.textContaining('Tracer 2026 · 5 alumni on the alumni list'),
+        find.textContaining('Tracer 2026 · 5 alumni'),
         findsOneWidget,
       );
     });
@@ -347,6 +365,14 @@ void main() {
 
     testWidgets('the status filter lists only the untracked', (tester) async {
       await _pump(tester);
+      expect(find.widgetWithText(FilterChip, 'Answered'), findsOneWidget);
+      expect(find.widgetWithText(FilterChip, 'Employed'), findsNothing);
+      expect(find.widgetWithText(FilterChip, 'Not employed'), findsNothing);
+      expect(find.widgetWithText(FilterChip, 'Never employed'), findsNothing);
+      expect(
+        find.widgetWithText(FilterChip, 'Answered, status not given'),
+        findsNothing,
+      );
       await tester.tap(
         find.widgetWithText(FilterChip, 'Untracked – not registered'),
       );
@@ -354,6 +380,24 @@ void main() {
       expect(_inTable('Jose Rizal'), findsOneWidget);
       expect(_inTable('Juan Dela Cruz'), findsNothing);
       expect(find.textContaining('(filtered)'), findsOneWidget);
+    });
+
+    testWidgets('Answered chip keeps every submitted roster row', (
+      tester,
+    ) async {
+      final changes = <GtsListConfig>[];
+      await _pump(tester, changes: changes);
+      await tester.tap(find.widgetWithText(FilterChip, 'Answered'));
+      await tester.pumpAndSettle();
+      expect(
+        changes.last.statuses,
+        GtsTracerStatus.answeredStatuses,
+      );
+      expect(_inTable('Juan Dela Cruz'), findsOneWidget);
+      expect(_inTable('Maria Santos'), findsOneWidget);
+      expect(_inTable('Pedro Reyes'), findsOneWidget);
+      expect(_inTable('Ana Lopez'), findsNothing);
+      expect(_inTable('Jose Rizal'), findsNothing);
     });
 
     testWidgets('subtotals by batch add a column per batch', (tester) async {
@@ -390,7 +434,10 @@ void main() {
         tester,
         roster: [
           for (var i = 0; i < 450; i++)
-            _member('Graduate ${i.toString().padLeft(3, '0')}'),
+            _member(
+              'Graduate ${i.toString().padLeft(3, '0')}',
+              uid: 'u$i',
+            ),
         ],
         loader: (ids) async => const [],
       );

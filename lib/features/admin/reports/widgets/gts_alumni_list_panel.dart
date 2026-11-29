@@ -26,6 +26,7 @@ import 'package:alumni_system/features/admin/roster/models/alumni_member_model.d
 import 'package:alumni_system/features/alumni/tracer/models/tracer_profile_model.dart';
 import 'package:alumni_system/features/surveys/models/survey_model.dart';
 import 'package:alumni_system/shared/widgets/admin/admin_buttons.dart';
+import 'package:alumni_system/shared/widgets/admin/admin_confirm_dialog.dart';
 import 'package:alumni_system/shared/widgets/admin/admin_dialogs.dart';
 import 'package:alumni_system/shared/widgets/admin/admin_pagination.dart';
 import 'package:alumni_system/shared/widgets/admin/admin_theme.dart';
@@ -37,6 +38,11 @@ typedef GtsListResponseLoader =
 typedef GtsListProfileLoader =
     Future<Map<String, TracerProfile>> Function(List<String> userIds);
 
+typedef GtsListAssignedLoader = Future<Set<String>> Function(String surveyId);
+
+typedef GtsListSnapshotLoader =
+    Future<List<GtsRosterSnapshotRow>> Function(String surveyId);
+
 /// Alumni list builder: one row per alumnus on the alumni list with the
 /// columns the admin picks, and the tracer-status tally underneath.
 class GtsAlumniListPanel extends StatefulWidget {
@@ -46,6 +52,8 @@ class GtsAlumniListPanel extends StatefulWidget {
     required this.roster,
     this.loadResponses,
     this.loadProfiles,
+    this.loadAssignedUserIds,
+    this.loadRosterSnapshot,
     this.responseCache,
     this.initialConfig,
     this.onConfigChanged,
@@ -79,6 +87,12 @@ class GtsAlumniListPanel extends StatefulWidget {
   /// [GtsListDataService.loadProfiles].
   final GtsListProfileLoader? loadProfiles;
 
+  /// Defaults to [GtsListDataService.loadAssignedUserIds].
+  final GtsListAssignedLoader? loadAssignedUserIds;
+
+  /// Defaults to [GtsListDataService.loadRosterSnapshot].
+  final GtsListSnapshotLoader? loadRosterSnapshot;
+
   /// Loaded responses per wave id, kept by the page across tab switches.
   final Map<String, List<GtsListResponse>>? responseCache;
 
@@ -92,9 +106,13 @@ class GtsAlumniListPanel extends StatefulWidget {
 class _GtsAlumniListPanelState extends State<GtsAlumniListPanel> {
   late GtsListResponseLoader _load;
   late GtsListProfileLoader _loadProfiles;
+  late GtsListAssignedLoader _loadAssigned;
+  late GtsListSnapshotLoader _loadSnapshot;
   late GtsListConfig _config;
   late final Map<String, List<GtsListResponse>> _cache =
       widget.responseCache ?? {};
+  final Map<String, Set<String>> _assignedCache = {};
+  final Map<String, List<GtsRosterSnapshotRow>> _snapshotCache = {};
   bool _loading = false;
   bool _reloadAfterLoad = false;
   CustomReportFormat? _exporting;
@@ -213,6 +231,80 @@ class _GtsAlumniListPanelState extends State<GtsAlumniListPanel> {
     _update(_config.copyWith(clearTemplateKey: true, title: ''));
   }
 
+  GtsSavedReport? get _selectedSavedTemplate {
+    final id = GtsListTemplates.savedReportId(_selectedTemplateKey);
+    if (id == null) return null;
+    for (final r in _savedTemplates) {
+      if (r.id == id) return r;
+    }
+    return null;
+  }
+
+  Future<void> _deleteSelectedSavedTemplate() async {
+    final store = widget.savedReports;
+    final report = _selectedSavedTemplate;
+    if (store == null || report == null) return;
+    final ok = await showAdminConfirmDialog(
+      context,
+      title: 'Delete template?',
+      message:
+          'Delete saved template "${report.name}"? This cannot be undone. '
+          'Builtin ready-made lists are not affected.',
+      confirmLabel: 'Delete',
+      destructive: true,
+      icon: Icons.delete_outline_rounded,
+    );
+    if (!ok || !mounted) return;
+    try {
+      await store.delete(report.id);
+      if (!mounted) return;
+      setState(() {
+        _savedTemplates = [
+          for (final r in _savedTemplates)
+            if (r.id != report.id) r,
+        ];
+      });
+      _clearTemplate();
+      _message('Deleted template "${report.name}".');
+      await _loadSavedTemplates();
+    } catch (_) {
+      if (!mounted) return;
+      _message(
+        'Could not delete the template. Check your connection and try again.',
+      );
+    }
+  }
+
+  FilterChip _statusFilterChip({
+    required String label,
+    required bool selected,
+    required ValueChanged<bool> onSelected,
+  }) {
+    return FilterChip(
+      visualDensity: VisualDensity.compact,
+      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      label: Text(label),
+      labelStyle: TextStyle(
+        fontSize: 12,
+        fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+        color: selected ? AdminColors.primary : AdminColors.textPrimary,
+      ),
+      selected: selected,
+      selectedColor: AdminColors.primary.withValues(alpha: 0.1),
+      backgroundColor: AdminColors.surface,
+      checkmarkColor: AdminColors.primary,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AdminSurfaces.radiusSm),
+        side: BorderSide(
+          color: selected ? AdminColors.primary : AdminColors.border,
+          width: selected ? 1.4 : 1.0,
+        ),
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+      onSelected: onSelected,
+    );
+  }
+
   /// Only returns keys that exist in the ready-made dropdown items. Returning
   /// a [saved:] key before it is in [_savedTemplates] crashes DropdownButton.
   String? get _selectedTemplateKey {
@@ -323,12 +415,24 @@ class _GtsAlumniListPanelState extends State<GtsAlumniListPanel> {
     _load = widget.loadResponses ?? (ids) => GtsListDataService().loadResponses(ids);
     _loadProfiles =
         widget.loadProfiles ?? (ids) => GtsListDataService().loadProfiles(ids);
+    _loadAssigned = widget.loadAssignedUserIds ??
+        (id) => GtsListDataService().loadAssignedUserIds(id);
+    _loadSnapshot = widget.loadRosterSnapshot ??
+        (id) => GtsListDataService().loadRosterSnapshot(id);
     final initial = widget.initialConfig;
     _config = initial == null
         ? GtsListConfig(surveyId: widget.waves.firstOrNull?.id)
         : _withKnownWave(initial).$1;
     unawaited(_loadSavedTemplates());
     unawaited(_refresh());
+  }
+
+  DateTime? _waveCutoff(String surveyId) {
+    for (final w in widget.waves) {
+      if (w.id != surveyId) continue;
+      return w.openAt ?? w.publishedAt ?? w.createdAt;
+    }
+    return null;
   }
 
   @override
@@ -346,7 +450,7 @@ class _GtsAlumniListPanelState extends State<GtsAlumniListPanel> {
     unawaited(_refresh());
   }
 
-  /// Loads missing waves, then rebuilds the list.
+  /// Loads missing waves and wave-scope meta, then rebuilds the list.
   Future<void> _refresh() async {
     if (_loading) {
       _reloadAfterLoad = true;
@@ -356,8 +460,11 @@ class _GtsAlumniListPanelState extends State<GtsAlumniListPanel> {
       for (final id in _neededWaves)
         if (!_cache.containsKey(id)) id,
     ];
+    final scopeId = _config.surveyId;
+    final needScope =
+        scopeId != null && !_assignedCache.containsKey(scopeId);
     final missingProfiles = _profileWarning == null ? _missingProfileIds() : const <String>[];
-    if (missing.isNotEmpty || missingProfiles.isNotEmpty) {
+    if (missing.isNotEmpty || missingProfiles.isNotEmpty || needScope) {
       setState(() {
         _loading = true;
         _loadError = null;
@@ -371,6 +478,12 @@ class _GtsAlumniListPanelState extends State<GtsAlumniListPanel> {
           for (final r in rows) {
             (_cache[r.surveyId] ??= []).add(r);
           }
+        }
+        if (scopeId != null && !_assignedCache.containsKey(scopeId)) {
+          final assigned = await _loadAssigned(scopeId);
+          final snapshot = await _loadSnapshot(scopeId);
+          _assignedCache[scopeId] = assigned;
+          _snapshotCache[scopeId] = snapshot;
         }
         if (missingProfiles.isNotEmpty) await _loadMissingProfiles(missingProfiles);
       } catch (_) {
@@ -441,6 +554,11 @@ class _GtsAlumniListPanelState extends State<GtsAlumniListPanel> {
   void _recalculate() {
     final needed = _neededWaves;
     if (!needed.every(_cache.containsKey)) return;
+    final surveyId = _config.surveyId;
+    if (surveyId != null && !_assignedCache.containsKey(surveyId)) return;
+    final snapRows = surveyId == null
+        ? null
+        : (_snapshotCache[surveyId] ?? const <GtsRosterSnapshotRow>[]);
     final result = GtsAlumniList.build(
       _config,
       roster: widget.roster,
@@ -448,6 +566,18 @@ class _GtsAlumniListPanelState extends State<GtsAlumniListPanel> {
       waveIds: [for (final w in widget.waves) w.id],
       waveLabels: _waveLabels,
       sectionAByUser: _sectionAByUser(),
+      assignedUserIds: surveyId == null ? null : _assignedCache[surveyId],
+      snapshot: snapRows == null
+          ? null
+          : [
+              for (final r in snapRows)
+                GtsWaveSnapshotMember(
+                  memberId: r.memberId,
+                  isRegistered: r.isRegistered,
+                  authUid: r.authUid,
+                ),
+            ],
+      waveCutoff: surveyId == null ? null : _waveCutoff(surveyId),
     );
     setState(() {
       _result = result;
@@ -457,6 +587,8 @@ class _GtsAlumniListPanelState extends State<GtsAlumniListPanel> {
 
   void _reloadData() {
     _cache.clear();
+    _assignedCache.clear();
+    _snapshotCache.clear();
     _profiles.clear();
     _profileMiss.clear();
     _profileWarning = null;
@@ -766,6 +898,18 @@ class _GtsAlumniListPanelState extends State<GtsAlumniListPanel> {
                     },
                   ),
                 ),
+                if (_selectedSavedTemplate != null) ...[
+                  const SizedBox(width: 4),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: IconButton(
+                      tooltip: 'Delete saved template',
+                      onPressed: () => unawaited(_deleteSelectedSavedTemplate()),
+                      icon: const Icon(Icons.delete_outline_rounded, size: 18),
+                      color: AdminColors.danger,
+                    ),
+                  ),
+                ],
                 if (_selectedTemplateKey != null) ...[
                   const SizedBox(width: 4),
                   Padding(
@@ -830,28 +974,22 @@ class _GtsAlumniListPanelState extends State<GtsAlumniListPanel> {
               spacing: 6,
               runSpacing: 6,
               children: [
-                for (final s in GtsTracerStatus.values)
-                  FilterChip(
-                    visualDensity: VisualDensity.compact,
-                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    label: Text(s.label),
-                    labelStyle: TextStyle(
-                      fontSize: 12,
-                      fontWeight: _config.statuses.contains(s) ? FontWeight.w700 : FontWeight.w500,
-                      color: _config.statuses.contains(s) ? AdminColors.primary : AdminColors.textPrimary,
-                    ),
-                    selected: _config.statuses.contains(s),
-                    selectedColor: AdminColors.primary.withValues(alpha: 0.1),
-                    backgroundColor: AdminColors.surface,
-                    checkmarkColor: AdminColors.primary,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(AdminSurfaces.radiusSm),
-                      side: BorderSide(
-                        color: _config.statuses.contains(s) ? AdminColors.primary : AdminColors.border,
-                        width: _config.statuses.contains(s) ? 1.4 : 1.0,
+                _statusFilterChip(
+                  label: 'Answered',
+                  selected: GtsTracerStatus.answeredFilterOn(_config.statuses),
+                  onSelected: (on) => _update(
+                    _config.copyWith(
+                      statuses: GtsTracerStatus.withAnsweredFilter(
+                        _config.statuses,
+                        on: on,
                       ),
                     ),
-                    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                  ),
+                ),
+                for (final s in GtsTracerStatus.filterChips)
+                  _statusFilterChip(
+                    label: s.label,
+                    selected: _config.statuses.contains(s),
                     onSelected: (on) => _update(
                       _config.copyWith(
                         statuses: [
@@ -918,6 +1056,7 @@ class _GtsAlumniListPanelState extends State<GtsAlumniListPanel> {
                       GtsListSubtotal.none => 'Overall only',
                       GtsListSubtotal.batch => 'By batch',
                       GtsListSubtotal.course => 'By course',
+                      GtsListSubtotal.courseBatch => 'By course & batch',
                     }),
                     labelStyle: TextStyle(
                       fontSize: 12,
@@ -988,6 +1127,35 @@ class _GtsAlumniListPanelState extends State<GtsAlumniListPanel> {
                     ),
                   ),
                   onSelected: (on) => _update(_config.copyWith(includeTally: on)),
+                ),
+                FilterChip(
+                  visualDensity: VisualDensity.compact,
+                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  label: const Text('Explanation'),
+                  labelStyle: TextStyle(
+                    fontSize: 12,
+                    fontWeight: _config.includeExplanation
+                        ? FontWeight.w700
+                        : FontWeight.w500,
+                    color: _config.includeExplanation
+                        ? AdminColors.primary
+                        : AdminColors.textPrimary,
+                  ),
+                  selected: _config.includeExplanation,
+                  selectedColor: AdminColors.primary.withValues(alpha: 0.1),
+                  backgroundColor: AdminColors.surface,
+                  checkmarkColor: AdminColors.primary,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(AdminSurfaces.radiusSm),
+                    side: BorderSide(
+                      color: _config.includeExplanation
+                          ? AdminColors.primary
+                          : AdminColors.border,
+                      width: _config.includeExplanation ? 1.4 : 1.0,
+                    ),
+                  ),
+                  onSelected: (on) =>
+                      _update(_config.copyWith(includeExplanation: on)),
                 ),
               ],
             ),
@@ -1648,8 +1816,8 @@ class _GtsAlumniListPanelState extends State<GtsAlumniListPanel> {
           Padding(
             padding: const EdgeInsets.only(top: 6),
             child: Text(
-              '$columnCount columns: Excel is easiest to read for wide lists; '
-              'the PDF prints small.',
+              '$columnCount columns: the PDF omits the alumni table — use '
+              'Excel or CSV for the full grid.',
               textAlign: TextAlign.right,
               style: _muted,
             ),
@@ -1788,8 +1956,11 @@ class GtsAlumniListPreview extends StatelessWidget {
         ),
         const SizedBox(height: 3),
         Text(
-          '${GtsListTables.scope(result)} · ${tally.total} alumni on the '
-          'alumni list${filtered ? ' (filtered)' : ''}',
+          result.waveScoped
+              ? '${GtsListTables.scope(result)} · ${tally.total} alumni in '
+                  'this wave\'s cohort${filtered ? ' (filtered)' : ''}'
+              : '${GtsListTables.scope(result)} · ${tally.total} alumni on the '
+                  'alumni list${filtered ? ' (filtered)' : ''}',
           style: const TextStyle(
             fontSize: 12,
             fontWeight: FontWeight.w500,
@@ -1804,7 +1975,7 @@ class GtsAlumniListPreview extends StatelessWidget {
               style: const TextStyle(fontSize: 13, color: AdminColors.textPrimary),
             ),
           ),
-        if (explanation.trim().isNotEmpty) ...[
+        if (config.includeExplanation && explanation.trim().isNotEmpty) ...[
           const SizedBox(height: 12),
           Container(
             width: double.infinity,
@@ -1869,11 +2040,15 @@ class GtsAlumniListPreview extends StatelessWidget {
               ),
             const SizedBox(height: 16),
           ],
-        if (!config.includeTable && !config.includeTally && !config.includeCharts)
+        if (!config.includeTable &&
+            !config.includeTally &&
+            !config.includeCharts &&
+            !config.includeExplanation)
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 12),
             child: Text(
-              'Turn on the alumni table, the tally, or a chart to include it in the preview and the export.',
+              'Turn on the alumni table, the tally, the explanation, or a '
+              'chart to include it in the preview and the export.',
             ),
           ),
         if (config.includeTable) ...[

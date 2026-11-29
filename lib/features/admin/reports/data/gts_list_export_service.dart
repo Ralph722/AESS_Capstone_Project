@@ -26,8 +26,18 @@ abstract final class GtsListExportService {
   /// Rows printed in a PDF; Excel and CSV always have every row.
   static const pdfRowLimit = 1000;
 
-  /// Past this many columns the PDF gets hard to read; Excel fits better.
-  static const pdfWideColumns = 10;
+  /// Past this many columns the alumni table is omitted from the PDF
+  /// (explanation, charts, and tally still print). Use CSV or Excel for
+  /// the full grid.
+  static const pdfWideColumns = 8;
+
+  static const chartSpreadsheetNote =
+      'Chart graphics are in the PDF; values are listed below.';
+
+  static const pdfTableOmittedNote =
+      'This list has too many columns for a readable PDF table. '
+      'Download Excel or CSV for the full alumni grid. Explanation, '
+      'charts, and tally (if selected) are still included below.';
 
   static Future<Uint8List> exportBytes(
     GtsAlumniListResult result,
@@ -99,16 +109,22 @@ abstract final class GtsListExportService {
   static String _both(GtsTallyLine line) =>
       line.share.isEmpty ? line.count : '${line.count} (${line.share})';
 
-  static List<List<Object>> _chartRows(GtsAlumniListResult result) => [
-    for (final chart in GtsListTables.charts(result)) ...[
-      [chart.title],
-      const ['Category', 'Alumni'],
-      for (var i = 0; i < chart.labels.length; i++)
-        [chart.labels[i], chart.series.first.values[i]?.round() ?? 0],
-      if (chart.omittedNote case final note?) [note],
+  static List<List<Object>> _chartRows(GtsAlumniListResult result) {
+    final charts = GtsListTables.charts(result);
+    if (charts.isEmpty) return const [];
+    return [
+      const [chartSpreadsheetNote],
       const [''],
-    ],
-  ];
+      for (final chart in charts) ...[
+        [chart.title],
+        const ['Category', 'Percent'],
+        for (var i = 0; i < chart.labels.length; i++)
+          [chart.labels[i], chart.series.first.values[i]?.round() ?? 0],
+        if (chart.omittedNote case final note?) [note],
+        const [''],
+      ],
+    ];
+  }
 
   static List<List<Object>> _sheetRows(
     GtsAlumniListResult result, {
@@ -118,10 +134,14 @@ abstract final class GtsListExportService {
     final rows = <List<Object>>[
       for (final (label, value) in GtsListTables.about(result)) [label, value],
       const [''],
-      ['Explanation'],
-      [explanation ?? GtsListNarrative.compose(result)],
-      const [''],
     ];
+    if (config.includeExplanation) {
+      rows.addAll([
+        const ['Explanation'],
+        [explanation ?? GtsListNarrative.compose(result)],
+        const [''],
+      ]);
+    }
     if (config.includeCharts) rows.addAll(_chartRows(result));
     if (config.includeTable) {
       final headers = GtsListTables.headers(result);
@@ -141,9 +161,12 @@ abstract final class GtsListExportService {
         rows.addAll(tally.take(tally.length - 1));
       }
     }
-    if (!config.includeTable && !config.includeTally && !config.includeCharts) {
+    if (!config.includeTable &&
+        !config.includeTally &&
+        !config.includeCharts &&
+        !config.includeExplanation) {
       rows.add(const [
-        'No table, tally, or chart was included in this export.',
+        'No table, tally, explanation, or chart was included in this export.',
       ]);
     }
     if (result.tally.count(GtsTracerStatus.offRoster) > 0 &&
@@ -192,7 +215,7 @@ abstract final class GtsListExportService {
   static Future<Uint8List> toPdf(
     GtsAlumniListResult result, {
     String? explanation,
-  }  ) async {
+  }) async {
     await AessPdfHeader.ensureLoaded();
     final safe = PdfSafeText.sanitize;
     final config = result.config;
@@ -200,26 +223,20 @@ abstract final class GtsListExportService {
     final allRows = GtsListTables.rows(result);
     final rows = allRows.take(pdfRowLimit).toList();
     final charts = GtsListTables.charts(result);
-    final wide = headers.length > pdfWideColumns;
-    final fontSize = wide ? 6.0 : 7.5;
-    // Portrait by default (full A4 height). Landscape only when the table is
-    // too wide for portrait columns — matching summary-report PDF behaviour.
-    final pageFormat =
-        wide ? PdfPageFormat.a4.landscape : PdfPageFormat.a4;
-    final margin =
-        wide ? AessPdfTheme.pageMarginLandscape : AessPdfTheme.pageMargin;
+    final omitTable =
+        config.includeTable && headers.length > pdfWideColumns;
+    const fontSize = 7.5;
     final pdf = pw.Document();
 
     pdf.addPage(
       pw.MultiPage(
         maxPages: 400,
-        pageFormat: pageFormat,
-        margin: margin,
+        pageFormat: PdfPageFormat.a4,
+        margin: AessPdfTheme.pageMargin,
         header: (ctx) => AessPdfHeader.build(
           title: safe(GtsListTables.title(result)),
           subtitle: 'CHED Graduate Tracer Study Alumni Directory',
           classification: 'CONFIDENTIAL',
-          isLandscape: wide,
         ),
         footer: (ctx) => AessPdfFooter.build(
           ctx,
@@ -229,12 +246,14 @@ abstract final class GtsListExportService {
           _section('About this list'),
           _pairs(GtsListTables.about(result)),
           pw.SizedBox(height: 12),
-          _section('Explanation'),
-          pw.Text(
-            safe(explanation ?? GtsListNarrative.compose(result)),
-            style: const pw.TextStyle(fontSize: 9, lineSpacing: 2),
-          ),
-          pw.SizedBox(height: 12),
+          if (config.includeExplanation) ...[
+            _section('Explanation'),
+            pw.Text(
+              safe(explanation ?? GtsListNarrative.compose(result)),
+              style: const pw.TextStyle(fontSize: 9, lineSpacing: 2),
+            ),
+            pw.SizedBox(height: 12),
+          ],
           for (final chart in charts) ...[
             ..._withHeading(chart.title, GtsReportPdfChart.build(chart)),
             if (chart.omittedNote case final note?)
@@ -247,18 +266,17 @@ abstract final class GtsListExportService {
               ),
             pw.SizedBox(height: 12),
           ],
-          if (config.includeTable) ...[
+          if (omitTable) ...[
+            _section('Alumni'),
+            _warning(pdfTableOmittedNote),
+            pw.SizedBox(height: 14),
+          ] else if (config.includeTable) ...[
             _section('Alumni'),
             if (allRows.length > rows.length)
               _warning(
                 'This list has ${allRows.length} alumni. The PDF shows the '
                 'first $pdfRowLimit; download Excel or CSV for every row. The '
                 'tally below counts everyone.',
-              ),
-            if (wide)
-              _warning(
-                'This list has ${headers.length} columns, so the print is '
-                'small. Excel is easier to read for wide lists.',
               ),
             if (headers.isEmpty)
               pw.Text(
@@ -323,9 +341,11 @@ abstract final class GtsListExportService {
             ],
           if (!config.includeTable &&
               !config.includeTally &&
-              !config.includeCharts)
+              !config.includeCharts &&
+              !config.includeExplanation)
             pw.Text(
-              'No table, tally, or chart was included in this export.',
+              'No table, tally, explanation, or chart was included in this '
+              'export.',
               style: const pw.TextStyle(fontSize: 10),
             ),
           if (result.tally.count(GtsTracerStatus.offRoster) > 0 &&

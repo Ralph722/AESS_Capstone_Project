@@ -4,6 +4,7 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:alumni_system/core/constants/ustp_colors.dart';
 import 'package:alumni_system/features/admin/reports/application/gts_alumni_list.dart';
 import 'package:alumni_system/features/admin/reports/application/gts_report_engine.dart';
+import 'package:alumni_system/features/admin/reports/data/gts_list_data_service.dart';
 import 'package:alumni_system/features/admin/reports/data/gts_saved_report_service.dart';
 import 'package:alumni_system/features/admin/reports/models/custom_report_template.dart';
 import 'package:alumni_system/features/admin/reports/models/report_catalog.dart';
@@ -871,6 +872,18 @@ void main() {
                 waves: waves,
                 roster: roster,
                 loadResponses: (_) async => <GtsListResponse>[],
+                loadAssignedUserIds: (_) async => {
+                  for (final m in roster)
+                    if ((m.authUid ?? '').isNotEmpty) m.authUid!,
+                },
+                loadRosterSnapshot: (_) async => [
+                  for (final m in roster)
+                    GtsRosterSnapshotRow(
+                      memberId: m.id,
+                      isRegistered: m.isRegisteredUser,
+                      authUid: m.authUid,
+                    ),
+                ],
               ),
             ),
           ),

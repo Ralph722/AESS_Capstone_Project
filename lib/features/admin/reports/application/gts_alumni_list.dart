@@ -100,8 +100,10 @@ class GtsListRow {
 
 /// Tracer status counts for a set of rows.
 class GtsListTally {
-  GtsListTally(Iterable<GtsListRow> rows)
-    : counts = {for (final s in GtsTracerStatus.values) s: 0} {
+  GtsListTally(
+    Iterable<GtsListRow> rows, {
+    this.assignedCount,
+  }) : counts = {for (final s in GtsTracerStatus.values) s: 0} {
     for (final r in rows) {
       counts[r.status] = counts[r.status]! + 1;
       if (r.status.onRoster &&
@@ -114,9 +116,12 @@ class GtsListTally {
   final Map<GtsTracerStatus, int> counts;
   var _answeredItem16 = 0;
 
+  /// When set (single-wave list), response rate uses answered ÷ assigned.
+  final int? assignedCount;
+
   int count(GtsTracerStatus status) => counts[status]!;
 
-  /// Alumni on the alumni list in scope.
+  /// Alumni on the alumni list in scope (wave cohort when wave-scoped).
   int get total => [
     for (final s in GtsTracerStatus.values)
       if (s.onRoster) count(s),
@@ -136,8 +141,14 @@ class GtsListTally {
   double? share(GtsTracerStatus status) =>
       total == 0 || !status.onRoster ? null : count(status) / total;
 
-  /// Answered ÷ total (the Tracer tab "took tracer" share of the alumni list).
-  double? get responseRate => total == 0 ? null : answered / total;
+  /// Answered ÷ assigned when [assignedCount] is set; otherwise answered ÷ total.
+  double? get responseRate {
+    final assigned = assignedCount;
+    if (assigned != null) {
+      return assigned == 0 ? null : answered / assigned;
+    }
+    return total == 0 ? null : answered / total;
+  }
 
   /// Employed ÷ answered item 16 (the Tracer tab employment rate).
   double? get employmentRate => answeredItem16 == 0
@@ -171,6 +182,8 @@ class GtsAlumniListResult {
     required this.groups,
     required this.generatedAt,
     this.waveLabels = const {},
+    this.waveScoped = false,
+    this.unregisteredApproximate = false,
   });
 
   final GtsListConfig config;
@@ -185,12 +198,36 @@ class GtsAlumniListResult {
   final DateTime generatedAt;
   final Map<String, String> waveLabels;
 
+  /// True when a single wave used assignments (+ snapshot / cutoff).
+  final bool waveScoped;
+
+  /// True when unregistered rows used today's registration + wave cutoff
+  /// because no publish snapshot exists.
+  final bool unregisteredApproximate;
+
   String waveLabel(String surveyId) => waveLabels[surveyId] ?? surveyId;
+}
+
+/// Publish-time roster row used to build a wave-scoped list.
+class GtsWaveSnapshotMember {
+  const GtsWaveSnapshotMember({
+    required this.memberId,
+    required this.isRegistered,
+    this.authUid,
+  });
+
+  final String memberId;
+  final bool isRegistered;
+  final String? authUid;
 }
 
 /// Builds an alumni list: every alumnus on the alumni list, with their
 /// answer to the wave in scope (or their latest from any wave), and anyone
 /// who answered without an active alumni list record.
+///
+/// When [config.surveyId] is set and [assignedUserIds] is provided, the
+/// universe is wave-scoped: assigned registered alumni plus unregistered
+/// members from [snapshot] (or a [waveCutoff] fallback).
 abstract final class GtsAlumniList {
   /// [waveIds] are the CHED waves that may be used (published or closed);
   /// responses to other surveys are ignored.
@@ -202,6 +239,9 @@ abstract final class GtsAlumniList {
     Map<String, String> waveLabels = const {},
     Map<String, Map<String, dynamic>> sectionAByUser = const {},
     DateTime? now,
+    Set<String>? assignedUserIds,
+    Iterable<GtsWaveSnapshotMember>? snapshot,
+    DateTime? waveCutoff,
   }) {
     final allowed = waveIds.toSet();
     final latest = <String, GtsListResponse>{};
@@ -213,30 +253,107 @@ abstract final class GtsAlumniList {
       if (previous == null || r.isLaterThan(previous)) latest[uid] = r;
     }
 
+    final waveScoped =
+        config.surveyId != null && assignedUserIds != null;
+    final snapList = snapshot?.toList();
+    final hasSnapshot = snapList != null && snapList.isNotEmpty;
+    final unregisteredApproximate = waveScoped && !hasSnapshot;
+
     final rows = <GtsListRow>[];
     final linked = <String>{};
-    for (final m in roster) {
-      if (m.isDeactivated) continue;
-      final uid = (m.authUid ?? '').trim();
-      final response = uid.isEmpty ? null : latest[uid];
-      if (response != null) linked.add(uid);
-      final sectionA = response != null || !m.isRegisteredUser
-          ? const <String, dynamic>{}
-          : (sectionAByUser[(m.authUid ?? '').trim()] ??
-                GtsListColumns.sectionANameOnly(m.fullName));
-      rows.add(
-        GtsListRow(
-          member: m,
-          response: response,
-          sectionA: sectionA,
-          status: response != null
-              ? statusOf(response.answers)
-              : m.isRegisteredUser
-              ? GtsTracerStatus.untrackedRegistered
-              : GtsTracerStatus.untrackedNotRegistered,
-        ),
-      );
+    int? assignedOnRoster;
+
+    if (waveScoped) {
+      final byAuth = <String, AlumniMember>{};
+      final byId = <String, AlumniMember>{};
+      for (final m in roster) {
+        if (m.isDeactivated) continue;
+        byId[m.id] = m;
+        final uid = (m.authUid ?? '').trim();
+        if (uid.isNotEmpty) byAuth[uid] = m;
+      }
+
+      final assigned = {
+        for (final id in assignedUserIds)
+          if (id.trim().isNotEmpty) id.trim(),
+      };
+      final included = <String>{};
+
+      for (final uid in assigned) {
+        final m = byAuth[uid];
+        if (m == null) continue;
+        included.add(m.id);
+        final response = latest[uid];
+        if (response != null) linked.add(uid);
+        final sectionA = response != null
+            ? const <String, dynamic>{}
+            : (sectionAByUser[uid] ??
+                  GtsListColumns.sectionANameOnly(m.fullName));
+        rows.add(
+          GtsListRow(
+            member: m,
+            response: response,
+            sectionA: sectionA,
+            status: response != null
+                ? statusOf(response.answers)
+                : GtsTracerStatus.untrackedRegistered,
+          ),
+        );
+      }
+      assignedOnRoster = included.length;
+
+      if (hasSnapshot) {
+        for (final s in snapList) {
+          if (s.isRegistered) continue;
+          final m = byId[s.memberId];
+          if (m == null || included.contains(m.id)) continue;
+          included.add(m.id);
+          rows.add(
+            GtsListRow(
+              member: m,
+              status: GtsTracerStatus.untrackedNotRegistered,
+            ),
+          );
+        }
+      } else if (waveCutoff != null) {
+        for (final m in roster) {
+          if (m.isDeactivated || m.isRegisteredUser) continue;
+          if (m.createdAt.isAfter(waveCutoff)) continue;
+          if (included.contains(m.id)) continue;
+          included.add(m.id);
+          rows.add(
+            GtsListRow(
+              member: m,
+              status: GtsTracerStatus.untrackedNotRegistered,
+            ),
+          );
+        }
+      }
+    } else {
+      for (final m in roster) {
+        if (m.isDeactivated) continue;
+        final uid = (m.authUid ?? '').trim();
+        final response = uid.isEmpty ? null : latest[uid];
+        if (response != null) linked.add(uid);
+        final sectionA = response != null || !m.isRegisteredUser
+            ? const <String, dynamic>{}
+            : (sectionAByUser[(m.authUid ?? '').trim()] ??
+                  GtsListColumns.sectionANameOnly(m.fullName));
+        rows.add(
+          GtsListRow(
+            member: m,
+            response: response,
+            sectionA: sectionA,
+            status: response != null
+                ? statusOf(response.answers)
+                : m.isRegisteredUser
+                ? GtsTracerStatus.untrackedRegistered
+                : GtsTracerStatus.untrackedNotRegistered,
+          ),
+        );
+      }
     }
+
     for (final entry in latest.entries) {
       if (linked.contains(entry.key)) continue;
       rows.add(
@@ -253,21 +370,25 @@ abstract final class GtsAlumniList {
       final byLabel = <String, List<GtsListRow>>{};
       for (final r in kept) {
         if (r.member == null) continue;
-        final label = config.subtotalBy == GtsListSubtotal.batch
-            ? r.batch
-            : (r.course.isEmpty ? gtsUnknownLabel : r.course);
+        final label = switch (config.subtotalBy) {
+          GtsListSubtotal.batch => r.batch,
+          GtsListSubtotal.course =>
+            r.course.isEmpty ? gtsUnknownLabel : r.course,
+          GtsListSubtotal.courseBatch => _courseBatchLabel(r),
+          GtsListSubtotal.none => r.batch,
+        };
         (byLabel[label] ??= []).add(r);
       }
       final labels = byLabel.keys.toList()
-        ..sort(
-          config.subtotalBy == GtsListSubtotal.batch
-              ? _compareBatch
-              : (a, b) {
-                  if (a == gtsUnknownLabel) return 1;
-                  if (b == gtsUnknownLabel) return -1;
-                  return a.toLowerCase().compareTo(b.toLowerCase());
-                },
-        );
+        ..sort(switch (config.subtotalBy) {
+          GtsListSubtotal.batch => _compareBatch,
+          GtsListSubtotal.courseBatch => _compareCourseBatch,
+          _ => (a, b) {
+            if (a == gtsUnknownLabel) return 1;
+            if (b == gtsUnknownLabel) return -1;
+            return a.toLowerCase().compareTo(b.toLowerCase());
+          },
+        });
       for (final label in labels) {
         groups.add(GtsListGroup(label, byLabel[label]!));
       }
@@ -276,10 +397,12 @@ abstract final class GtsAlumniList {
     return GtsAlumniListResult(
       config: config,
       rows: kept,
-      tally: GtsListTally(kept),
+      tally: GtsListTally(kept, assignedCount: assignedOnRoster),
       groups: groups,
       generatedAt: now ?? DateTime.now(),
       waveLabels: waveLabels,
+      waveScoped: waveScoped,
+      unregisteredApproximate: unregisteredApproximate,
     );
   }
 
@@ -404,5 +527,28 @@ abstract final class GtsAlumniList {
     if (na != null) return -1;
     if (nb != null) return 1;
     return a.toLowerCase().compareTo(b.toLowerCase());
+  }
+
+  static String _courseBatchLabel(GtsListRow row) {
+    final course = row.course.isEmpty ? gtsUnknownLabel : row.course;
+    return '$course · ${row.batch}';
+  }
+
+  /// Course first, then batch within the `"Course · batch"` label.
+  static int _compareCourseBatch(String a, String b) {
+    if (a == b) return 0;
+    final (courseA, batchA) = _splitCourseBatch(a);
+    final (courseB, batchB) = _splitCourseBatch(b);
+    if (courseA == gtsUnknownLabel && courseB != gtsUnknownLabel) return 1;
+    if (courseB == gtsUnknownLabel && courseA != gtsUnknownLabel) return -1;
+    final byCourse = courseA.toLowerCase().compareTo(courseB.toLowerCase());
+    if (byCourse != 0) return byCourse;
+    return _compareBatch(batchA, batchB);
+  }
+
+  static (String course, String batch) _splitCourseBatch(String label) {
+    final i = label.indexOf(' · ');
+    if (i < 0) return (label, '');
+    return (label.substring(0, i), label.substring(i + 3));
   }
 }

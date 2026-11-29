@@ -288,7 +288,7 @@ Unused indices: **3, 8, 13**.
 
 Survey export modal (6): `survey.submitted_responses`, `survey.management_summary`, `survey.ched_outcomes`, `survey.ched_excel_pack`, `survey.ched_fillable_pdfs`, `survey.pending_assignments`.
 
-Downloads library (14 presets): institutional GTS summary, graduate employment, curriculum relevance, first job salary, educational background, alumni demographics, CHED wave compare, program/cohort comparison, GTS participation quality, survey participation, CHED portfolio pack, portal executive snapshot, alumni employment records, active roster extract.
+Downloads library: six Institutional GTS audience packs (single Official CHED wave), CHED wave comparison (locked until 2+ waves), GTS participation & portal overview (merged portal/participation/CHED rollups without employment), alumni employment records extract, and active roster extract.
 
 All catalog entries audited as `available`; `planned` empty (`report_catalog.dart` + tests).
 

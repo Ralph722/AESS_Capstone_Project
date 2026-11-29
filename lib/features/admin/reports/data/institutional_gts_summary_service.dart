@@ -187,8 +187,10 @@ abstract final class InstitutionalGtsSummaryService {
             AessPdfTable.sectionHeading(
               '1. Coverage',
               subtitle:
-                  'Response rate = submitted / assigned in the selected scope. '
-                  'Unanswered outcome items are not treated as No.',
+                  'Response rate = submitted (cohort-filtered) / assigned '
+                  '(wave assignment totals). Batch and course filters do not '
+                  'reduce the assigned denominator. Unanswered outcome items '
+                  'are not treated as No.',
             ),
             AessPdfKpiGrid.build(
               items: [
@@ -357,6 +359,9 @@ abstract final class InstitutionalGtsSummaryService {
     final buf = StringBuffer();
     buf.writeln('section,key,value');
     buf.writeln('Coverage,scope,${CsvSafe.cell(summary.scopeLabel)}');
+    buf.writeln(
+      'Coverage,waves,${CsvSafe.cell(summary.waveTitles.isEmpty ? '-' : summary.waveTitles.join('; '))}',
+    );
     buf.writeln('Coverage,assigned,${summary.assigned}');
     buf.writeln('Coverage,submitted,${summary.submitted}');
     buf.writeln('Coverage,pending,${summary.pending}');

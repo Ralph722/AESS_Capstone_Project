@@ -337,13 +337,13 @@ abstract final class AessReportCatalog {
       scope: ReportScopeKind.institutional,
       privacy: ReportPrivacyClass.confidentialIdentifiable,
       category: ReportCatalogCategory.operations,
-      status: ReportCatalogStatus.available,
+      status: ReportCatalogStatus.planned,
       downloadsPresetId: 'executive',
       icon: Icons.insights_outlined,
       fileNameStem: 'AESS_Portal_Executive_Snapshot',
       scopeNote:
-          'KPIs and survey list cover the whole system. Batch/course filters '
-          'apply only to employment rows.',
+          'Superseded by GTS participation & portal overview (employment '
+          'rows moved to Alumni employment records extract).',
       includeItems: [
         'Executive KPIs',
         'Survey summary',
@@ -351,8 +351,8 @@ abstract final class AessReportCatalog {
       ],
       bestFor: 'Quick portal health checks for administrators.',
       limitation:
-          'Not a graduate outcomes report. For CHED findings across cohorts, '
-          'use Downloads audience GTS templates or Builder.',
+          'Merged into Downloads “GTS participation & portal overview”. Use '
+          'Alumni employment records extract for the employment table.',
     ),
     AessReportCatalogEntry(
       id: 'downloads.ched_portfolio_pack',
@@ -368,13 +368,13 @@ abstract final class AessReportCatalog {
       scope: ReportScopeKind.institutional,
       privacy: ReportPrivacyClass.confidentialIdentifiable,
       category: ReportCatalogCategory.operations,
-      status: ReportCatalogStatus.available,
+      status: ReportCatalogStatus.planned,
       downloadsPresetId: 'ched',
       icon: Icons.verified_outlined,
       fileNameStem: 'AESS_GTS_Portfolio_Pack',
       scopeNote:
-          'Question rollups use Official CHED waves. KPIs/survey list are '
-          'portfolio-wide. Batch/course filters apply only to employment rows.',
+          'Superseded by GTS participation & portal overview (employment '
+          'rows moved to Alumni employment records extract).',
       includeItems: [
         'Executive KPIs',
         'Survey summary',
@@ -385,9 +385,7 @@ abstract final class AessReportCatalog {
           'Broad CHED-oriented office packets alongside dedicated institutional '
           'GTS templates.',
       limitation:
-          'Overlaps the portal snapshot and participation pack. Prefer the '
-          'audience Institutional GTS templates when you need wave-scoped '
-          'outcomes.',
+          'Merged into Downloads “GTS participation & portal overview”.',
     ),
     AessReportCatalogEntry(
       id: 'downloads.ched_wave_comparison',
@@ -462,21 +460,19 @@ abstract final class AessReportCatalog {
       scope: ReportScopeKind.institutional,
       privacy: ReportPrivacyClass.aggregated,
       category: ReportCatalogCategory.comparisonsAndQuality,
-      status: ReportCatalogStatus.available,
+      status: ReportCatalogStatus.planned,
       downloadsPresetId: 'survey',
       icon: Icons.poll_outlined,
       fileNameStem: 'AESS_Survey_Participation',
       scopeNote:
-          'Whole system. Batch and course filters do not apply to this pack.',
+          'Superseded by GTS participation & portal overview.',
       includeItems: [
         'Survey summary by wave',
         'Participation funnel and insights',
       ],
       bestFor: 'Research office and survey coordinators monitoring coverage.',
       limitation:
-          'Portfolio-level only. For one survey’s pending list or management '
-          'summary, open that survey’s Download / export. Richer data-quality '
-          'metrics are planned.',
+          'Merged into Downloads “GTS participation & portal overview”.',
     ),
     AessReportCatalogEntry(
       id: 'downloads.active_roster_extract',
@@ -524,7 +520,7 @@ abstract final class AessReportCatalog {
       downloadsPresetId: 'employment_employability',
       icon: Icons.account_balance_outlined,
       fileNameStem: 'AESS_Employment_Employability_Overview',
-      scopeNote: 'Selected Official CHED waves, batches, and courses only.',
+      scopeNote: 'One Official CHED wave, plus optional batch and course filters.',
       includeItems: [
         'Response rate for the selected scope',
         'Present employment (Q16) and employment status (Q18)',
@@ -535,7 +531,7 @@ abstract final class AessReportCatalog {
       bestFor: 'Board of Trustees, University President, VP for Academic Affairs.',
       limitation:
           'Degree table (Q12) is not aggregated here; use course/batch filters '
-          'for program scope. Not a substitute for a single-wave outcomes export.',
+          'for program scope. For wave-to-wave deltas use CHED wave comparison.',
     ),
     AessReportCatalogEntry(
       id: 'downloads.curriculum_competency',
@@ -555,7 +551,7 @@ abstract final class AessReportCatalog {
       downloadsPresetId: 'curriculum_competency',
       icon: Icons.school_outlined,
       fileNameStem: 'AESS_Curriculum_Competency_Audit',
-      scopeNote: 'Selected Official CHED waves, batches, and courses only.',
+      scopeNote: 'One Official CHED wave, plus optional batch and course filters.',
       includeItems: [
         'Reason for advance studies (Q15b)',
         'First-job relatedness (Q24)',
@@ -586,7 +582,7 @@ abstract final class AessReportCatalog {
       downloadsPresetId: 'industry_placement',
       icon: Icons.business_center_outlined,
       fileNameStem: 'AESS_Industry_Economic_Placement',
-      scopeNote: 'Selected Official CHED waves, batches, and courses only.',
+      scopeNote: 'One Official CHED wave, plus optional batch and course filters.',
       includeItems: [
         'Line of business / industry (Q20)',
         'Place of work (Q21)',
@@ -617,7 +613,7 @@ abstract final class AessReportCatalog {
       downloadsPresetId: 'career_mobility',
       icon: Icons.timeline_outlined,
       fileNameStem: 'AESS_Career_Mobility_Diagnostic',
-      scopeNote: 'Selected Official CHED waves, batches, and courses only.',
+      scopeNote: 'One Official CHED wave, plus optional batch and course filters.',
       includeItems: [
         'Reasons not employed (Q17)',
         'Reasons for staying on the job (Q23)',
@@ -646,7 +642,7 @@ abstract final class AessReportCatalog {
       downloadsPresetId: 'professional_exams',
       icon: Icons.workspace_premium_outlined,
       fileNameStem: 'AESS_Professional_Exams_Licensure',
-      scopeNote: 'Selected Official CHED waves, batches, and courses only.',
+      scopeNote: 'One Official CHED wave, plus optional batch and course filters.',
       includeItems: [
         'Tracer answers in scope and pass-at-least-one rate (Q13)',
         'Exam-name breakdown with alumni counts',
@@ -678,7 +674,7 @@ abstract final class AessReportCatalog {
       downloadsPresetId: 'ched_compliance_master',
       icon: Icons.verified_outlined,
       fileNameStem: 'AESS_CHED_Compliance_Master_Summary',
-      scopeNote: 'Selected Official CHED waves, batches, and courses only.',
+      scopeNote: 'One Official CHED wave, plus optional batch and course filters.',
       includeItems: [
         'Demographics (Q6, Q7, Q9–Q11)',
         'Advance-studies reason (Q15b)',
@@ -709,15 +705,54 @@ abstract final class AessReportCatalog {
       scope: ReportScopeKind.institutional,
       privacy: ReportPrivacyClass.aggregated,
       category: ReportCatalogCategory.comparisonsAndQuality,
-      status: ReportCatalogStatus.available,
+      status: ReportCatalogStatus.planned,
       downloadsPresetId: 'gts_participation_quality',
       icon: Icons.fact_check_outlined,
       fileNameStem: 'AESS_GTS_Participation_Data_Quality',
-      scopeNote: 'Selected Official CHED waves, batches, and courses only.',
+      scopeNote: 'Superseded by GTS participation & portal overview.',
       limitation:
-          'Assigned counts are wave assignment totals. Cohort filters apply to '
-          'submitted respondents used for missing-answer rates. Skip-logic '
-          'items can legitimately show high missing rates.',
+          'Merged into Downloads “GTS participation & portal overview”. '
+          'Assigned counts are wave assignment totals; cohort filters apply to '
+          'submitted respondents used for missing-answer rates.',
+    ),
+    AessReportCatalogEntry(
+      id: 'downloads.portal_gts_participation',
+      title: 'GTS participation & portal overview',
+      subtitle:
+          'Portal KPIs, survey health, participation quality, and CHED '
+          'question rollups — without employment rows',
+      definition:
+          'Combined institutional pack: portal executive KPIs and survey list '
+          '(institution-wide), plus participation funnel, GTS coverage / '
+          'missing-answer quality, and Official CHED question rollups for one '
+          'selected wave. Employment records are not included.',
+      surface: ReportCatalogSurface.downloadsLibrary,
+      scope: ReportScopeKind.institutional,
+      privacy: ReportPrivacyClass.aggregated,
+      category: ReportCatalogCategory.comparisonsAndQuality,
+      status: ReportCatalogStatus.available,
+      downloadsPresetId: 'portal_gts_participation',
+      icon: Icons.insights_outlined,
+      fileNameStem: 'AESS_GTS_Participation_Portal_Overview',
+      scopeNote:
+          'Portal KPIs and survey list are institution-wide. Participation '
+          'quality and CHED question rollups use one Official CHED wave; '
+          'batch/course filter those respondents.',
+      includeItems: [
+        'Executive KPIs (institution-wide)',
+        'Survey summary',
+        'Participation funnel and insights',
+        'Coverage / response rate and missing-answer quality (selected wave)',
+        'CHED question rollups (selected wave)',
+      ],
+      bestFor:
+          'Research office and administrators needing one participation and '
+          'portal packet without duplicating employment extracts.',
+      limitation:
+          'Does not include identifiable employment rows — use Alumni '
+          'employment records extract. For wave-to-wave deltas use CHED wave '
+          'comparison. Assigned remains wave assignment totals when cohort '
+          'filters are set.',
     ),
   ];
 

@@ -77,6 +77,7 @@ void main() {
   });
 
   group('CustomReportExportService', () {
+
     late AdminReportsAnalytics analytics;
     late List<AlumniEvent> events;
     late List<JobPosting> jobs;
@@ -253,6 +254,41 @@ void main() {
         updatedAt: now,
       );
     }
+
+    test('KPI-only PDFs use portrait A4; employment packs stay landscape',
+        () async {
+      final kpiDoc = CustomReportExportService.buildDocument(
+        template: template(
+          sections: const [CustomReportSectionId.executiveKpis],
+          format: CustomReportFormat.pdf,
+        ),
+        analytics: analytics,
+        events: events,
+        jobs: jobs,
+      );
+      expect(CustomReportExportService.usesLandscapePdf(kpiDoc), isFalse);
+      final kpiPdf = await CustomReportExportService.toPdf(kpiDoc);
+      expect(
+        String.fromCharCodes(kpiPdf),
+        matches(RegExp(r'/MediaBox\s*\[\s*0\s+0\s+595\.2')),
+      );
+
+      final empDoc = CustomReportExportService.buildDocument(
+        template: template(
+          sections: const [CustomReportSectionId.employmentRecords],
+          format: CustomReportFormat.pdf,
+        ),
+        analytics: analytics,
+        events: events,
+        jobs: jobs,
+      );
+      expect(CustomReportExportService.usesLandscapePdf(empDoc), isTrue);
+      final empPdf = await CustomReportExportService.toPdf(empDoc);
+      expect(
+        String.fromCharCodes(empPdf),
+        matches(RegExp(r'/MediaBox\s*\[\s*0\s+0\s+841\.8')),
+      );
+    });
 
     test('filters roster by batch course registration tracer', () {
       final doc = CustomReportExportService.buildDocument(

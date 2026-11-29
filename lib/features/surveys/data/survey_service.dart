@@ -1,10 +1,10 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:alumni_system/core/pdf/aess_pdf_components.dart';
-import 'dart:typed_data';
 import 'package:alumni_system/core/utils/csv_safe.dart';
 import 'package:alumni_system/core/utils/local_id.dart';
 import 'package:alumni_system/core/utils/pdf_safe_text.dart';
@@ -558,13 +558,89 @@ class SurveyService {
     }
   }
 
-  /// Alumni accounts (non-admin), as raw Supabase `users` rows.
+  /// Alumni accounts eligible for new survey assignments.
+  ///
+  /// Excludes admins, anonymized/removed accounts, deactivated portal users,
+  /// and anyone without an active (non-deactivated) alumni list link.
   Future<List<Map<String, dynamic>>> _fetchEligibleAlumni() async {
     final rows = await _supabase.from('users').select();
-    return rows.where((row) {
+    final candidates = rows.where((row) {
       final role = (row['role'] as String?)?.toLowerCase() ?? 'user';
-      return role != 'admin';
+      if (role == 'admin') return false;
+      if (row['anonymized_at'] != null) return false;
+      if (row['deactivated_at'] != null) return false;
+      final id = row['id']?.toString() ?? '';
+      return id.isNotEmpty;
     }).toList();
+    if (candidates.isEmpty) return const [];
+
+    final activeAuthIds = await _activeRosterAuthIds([
+      for (final row in candidates) row['id'] as String,
+    ]);
+    return [
+      for (final row in candidates)
+        if (activeAuthIds.contains(row['id']?.toString())) row,
+    ];
+  }
+
+  /// Auth UIDs on the alumni list that are not deactivated.
+  Future<Set<String>> _activeRosterAuthIds(List<String> authUids) async {
+    if (authUids.isEmpty) return const {};
+    final active = <String>{};
+    const chunk = 200;
+    for (var i = 0; i < authUids.length; i += chunk) {
+      final slice = authUids.sublist(
+        i,
+        i + chunk > authUids.length ? authUids.length : i + chunk,
+      );
+      try {
+        final members = await _supabase
+            .from('alumni_members')
+            .select('auth_uid')
+            .eq('is_deactivated', false)
+            .inFilter('auth_uid', slice);
+        for (final m in members) {
+          final uid = m['auth_uid']?.toString().trim() ?? '';
+          if (uid.isNotEmpty) active.add(uid);
+        }
+      } catch (_) {
+        // Fall through with whatever chunks succeeded.
+      }
+    }
+    return active;
+  }
+
+  static bool _userRowIsRemoved(Map<String, dynamic>? row) {
+    if (row == null) return true;
+    return row['anonymized_at'] != null || row['deactivated_at'] != null;
+  }
+
+  @visibleForTesting
+  static bool userRowIsRemovedForTest(Map<String, dynamic>? row) =>
+      _userRowIsRemoved(row);
+
+  /// Pending assignments that would be dropped on publish for ineligible users.
+  @visibleForTesting
+  static List<SurveyAssignment> pendingAssignmentsToDropForTest({
+    required List<SurveyAssignment> existing,
+    required Set<String> eligibleAccountIds,
+  }) =>
+      [
+        for (final a in existing)
+          if (a.status != SurveyAssignmentStatus.completed &&
+              !eligibleAccountIds.contains(a.userId))
+            a,
+      ];
+
+  /// Whether a users-row candidate would pass the non-roster eligibility gates.
+  @visibleForTesting
+  static bool userRowPassesEligibilityGatesForTest(Map<String, dynamic> row) {
+    final role = (row['role'] as String?)?.toLowerCase() ?? 'user';
+    if (role == 'admin') return false;
+    if (row['anonymized_at'] != null) return false;
+    if (row['deactivated_at'] != null) return false;
+    final id = row['id']?.toString() ?? '';
+    return id.isNotEmpty;
   }
 
   bool _matchesTarget(Survey survey, TracerProfile profile) {
@@ -659,6 +735,16 @@ class SurveyService {
             : 'No alumni accounts found to assign.',
       );
     }
+
+    // Drop pending assignments for removed/deactivated accounts (keep completed).
+    final eligibleAccountIds = {
+      for (final row in rows) row['id']?.toString() ?? '',
+    }..removeWhere((id) => id.isEmpty);
+    await _deletePendingAssignmentsForIneligible(
+      surveyId: surveyId,
+      existing: existingAssignments,
+      eligibleAccountIds: eligibleAccountIds,
+    );
 
     try {
       final existing = await _supabase
@@ -1593,14 +1679,15 @@ class SurveyService {
     final userIds = assignments
         .map((a) => a.userId)
         .where((id) => id.isNotEmpty)
-        .toSet();
+        .toSet()
+        .toList();
     final userRowsById = <String, Map<String, dynamic>>{};
     if (userIds.isNotEmpty) {
       try {
         final rows = await _supabase
             .from('users')
             .select()
-            .inFilter('id', userIds.toList());
+            .inFilter('id', userIds);
         for (final row in rows) {
           final id = row['id']?.toString();
           if (id != null && id.isNotEmpty) {
@@ -1609,6 +1696,8 @@ class SurveyService {
         }
       } catch (_) {}
     }
+
+    final activeRosterIds = await _activeRosterAuthIds(userIds);
 
     final participants = <SurveyParticipant>[];
     for (final assignment in assignments) {
@@ -1630,11 +1719,16 @@ class SurveyService {
               : null,
           profileImageUrl: avatar != null && avatar.isNotEmpty ? avatar : null,
           response: responseByUser[assignment.userId],
+          isRemovedAccount: _userRowIsRemoved(row),
+          hasActiveRosterLink: activeRosterIds.contains(assignment.userId),
         ),
       );
     }
 
     participants.sort((a, b) {
+      if (a.showInPending != b.showInPending) {
+        return a.showInPending ? -1 : 1;
+      }
       if (a.isPending != b.isPending) return a.isPending ? -1 : 1;
       return b.assignment.assignedAt.compareTo(a.assignment.assignedAt);
     });
@@ -1642,7 +1736,35 @@ class SurveyService {
   }
 
   List<SurveyParticipant> pendingParticipants(List<SurveyParticipant> all) =>
-      all.where((p) => p.isPending).toList();
+      all.where((p) => p.showInPending).toList();
+
+  /// Removes not-started / in-progress assignments for accounts that are no
+  /// longer assignable. Completed assignments are kept for history.
+  Future<void> _deletePendingAssignmentsForIneligible({
+    required String surveyId,
+    required List<SurveyAssignment> existing,
+    required Set<String> eligibleAccountIds,
+  }) async {
+    final toRemove = [
+      for (final a in existing)
+        if (a.status != SurveyAssignmentStatus.completed &&
+            !eligibleAccountIds.contains(a.userId))
+          a,
+    ];
+    for (final a in toRemove) {
+      try {
+        await _supabase.from('survey_assignments').delete().eq('id', a.id);
+      } catch (_) {
+        try {
+          await _supabase
+              .from('survey_assignments')
+              .delete()
+              .eq('survey_id', surveyId)
+              .eq('user_id', a.userId);
+        } catch (_) {}
+      }
+    }
+  }
 
   Future<SurveyReminderResult> sendReminders({
     required String surveyId,

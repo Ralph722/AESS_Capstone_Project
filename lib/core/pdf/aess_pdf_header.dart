@@ -48,9 +48,14 @@ abstract final class AessPdfHeader {
       crossAxisAlignment: pw.CrossAxisAlignment.stretch,
       children: [
         if (letterhead != null)
-          pw.AspectRatio(
-            aspectRatio: letterhead.width! / letterhead.height!,
-            child: pw.Image(letterhead, fit: pw.BoxFit.fill),
+          pw.ConstrainedBox(
+            constraints: pw.BoxConstraints(
+              maxHeight: isLandscape ? 72 : 88,
+            ),
+            child: pw.SizedBox(
+              width: double.infinity,
+              child: pw.Image(letterhead, fit: pw.BoxFit.fitWidth),
+            ),
           )
         else
           pw.Column(

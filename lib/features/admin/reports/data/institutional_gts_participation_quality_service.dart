@@ -191,6 +191,16 @@ abstract final class InstitutionalGtsParticipationQualityService {
   ) async {
     await AessPdfHeader.ensureLoaded();
     final doc = pw.Document();
+    addPages(doc, report);
+    return doc.save();
+  }
+
+  /// Appends participation-quality pages onto an existing PDF document.
+  static void addPages(
+    pw.Document doc,
+    InstitutionalGtsParticipationQualityReport report, {
+    String title = 'GTS Participation and Data Quality',
+  }) {
     final stamp = DateFormat.yMMMMEEEEd().add_jm().format(report.generatedAt);
     final rate = report.responseRate;
 
@@ -199,7 +209,7 @@ abstract final class InstitutionalGtsParticipationQualityService {
         pageFormat: PdfPageFormat.a4,
         margin: AessPdfTheme.pageMargin,
         header: (ctx) => AessPdfHeader.build(
-          title: 'GTS Participation and Data Quality',
+          title: title,
           subtitle: report.scopeLabel,
           generationDate: stamp,
           classification: 'OFFICIAL REPORT',
@@ -209,9 +219,9 @@ abstract final class InstitutionalGtsParticipationQualityService {
           AessPdfTable.sectionHeading(
             '1. Coverage',
             subtitle:
-                'Response rate = submitted / assigned for the selected Official '
-                'CHED waves. Cohort filters apply to submitted respondents; '
-                'assigned counts remain wave assignment totals.',
+                'Response rate = submitted (cohort-filtered) / assigned '
+                '(wave assignment totals). Batch and course filters do not '
+                'reduce the assigned denominator.',
           ),
           AessPdfKpiGrid.build(
             items: [
@@ -302,7 +312,6 @@ abstract final class InstitutionalGtsParticipationQualityService {
         ],
       ),
     );
-    return doc.save();
   }
 
   static Uint8List toExcel(InstitutionalGtsParticipationQualityReport report) {

@@ -127,7 +127,7 @@ abstract final class SurveyChedOutcomesSummaryService {
   }) {
     final submitted = participants.where((p) => !p.isPending).length;
     final assigned = participants.length;
-    final pending = participants.where((p) => p.isPending).length;
+    final pending = participants.where((p) => p.showInPending).length;
 
     final submittedResponses = responses
         .where((r) => r.status == SurveyResponseStatus.submitted)

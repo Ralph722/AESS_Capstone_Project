@@ -315,15 +315,31 @@ class CustomReportExportService {
     };
   }
 
+  /// Landscape only when wide identifiable tables are included.
+  static bool usesLandscapePdf(CustomReportDocument doc) => doc.sections.any(
+        (s) =>
+            s.id == CustomReportSectionId.employmentRecords ||
+            s.id == CustomReportSectionId.alumniRoster,
+      );
+
   static Future<Uint8List> toPdf(CustomReportDocument doc) async {
     await AessPdfHeader.ensureLoaded();
     final pdf = pw.Document();
+    addPages(pdf, doc);
+    return pdf.save();
+  }
+
+  /// Adds the custom-report body to an existing [pdf] document.
+  static void addPages(pw.Document pdf, CustomReportDocument doc) {
     final date = DateFormat.yMMMMEEEEd().add_jm().format(doc.generatedAt);
+    final landscape = usesLandscapePdf(doc);
 
     pdf.addPage(
       pw.MultiPage(
-        pageFormat: PdfPageFormat.a4.landscape,
-        margin: AessPdfTheme.pageMarginLandscape,
+        pageFormat: landscape ? PdfPageFormat.a4.landscape : PdfPageFormat.a4,
+        margin: landscape
+            ? AessPdfTheme.pageMarginLandscape
+            : AessPdfTheme.pageMargin,
         header: (ctx) => AessPdfHeader.build(
           title: doc.title,
           subtitle: 'CHED Graduate Tracer Study & Custom Reporting',
@@ -331,7 +347,7 @@ class CustomReportExportService {
           filterSummary: doc.filterSummary,
           classification:
               doc.containsPersonalData ? 'CONFIDENTIAL' : 'OFFICIAL REPORT',
-          isLandscape: true,
+          isLandscape: landscape,
         ),
         footer: (ctx) => AessPdfFooter.build(
           ctx,
@@ -377,8 +393,6 @@ class CustomReportExportService {
         },
       ),
     );
-
-    return pdf.save();
   }
 
   static List<pw.Widget> _buildSectionPdfWidgets(
@@ -1077,15 +1091,29 @@ class CustomReportExportService {
     final parts = <String>[];
     if (filters.batchYears.isNotEmpty) {
       parts.add('Batch: ${filters.batchYears.join(', ')}');
+    } else {
+      parts.add('Batch: All batches');
     }
     if (filters.courses.isNotEmpty) {
       parts.add('Course: ${filters.courses.join(', ')}');
+    } else {
+      parts.add('Course: All courses');
     }
     if (filters.registration != CustomReportRegistrationFilter.all) {
-      parts.add('Registration: ${filters.registration.name}');
+      parts.add(switch (filters.registration) {
+        CustomReportRegistrationFilter.registeredOnly =>
+          'Registration: Registered only',
+        CustomReportRegistrationFilter.unregisteredOnly =>
+          'Registration: Unregistered only',
+        CustomReportRegistrationFilter.all => 'Registration: All',
+      });
     }
     if (filters.tracer != CustomReportTracerFilter.all) {
-      parts.add('Tracer: ${filters.tracer.name}');
+      parts.add(switch (filters.tracer) {
+        CustomReportTracerFilter.completeOnly => 'Tracer: Complete',
+        CustomReportTracerFilter.incompleteOnly => 'Tracer: Incomplete',
+        CustomReportTracerFilter.all => 'Tracer: All',
+      });
     }
     switch (filters.employment) {
       case CustomReportEmploymentFilter.all:

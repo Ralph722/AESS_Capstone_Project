@@ -195,16 +195,17 @@ abstract final class AessPdfTable {
   };
 
   /// Dedicated column widths for Employment Records (9 columns).
+  /// Matches Operations employment export columns:
+  /// Name, Email, Status, Employment type, Occupation, Industry, Place of work, Submitted.
   static const Map<int, pw.TableColumnWidth> employmentRecordColumnWidths = {
     0: pw.FlexColumnWidth(1.8), // Name
-    1: pw.FlexColumnWidth(1.0), // Course
-    2: pw.FlexColumnWidth(0.8), // Batch
-    3: pw.FlexColumnWidth(1.3), // Status
-    4: pw.FlexColumnWidth(1.1), // Type
-    5: pw.FlexColumnWidth(2.2), // Position
-    6: pw.FlexColumnWidth(2.2), // Industry
-    7: pw.FlexColumnWidth(1.1), // Location
-    8: pw.FlexColumnWidth(1.2), // Salary
+    1: pw.FlexColumnWidth(2.4), // Email
+    2: pw.FlexColumnWidth(1.2), // Status
+    3: pw.FlexColumnWidth(1.2), // Employment type
+    4: pw.FlexColumnWidth(2.0), // Occupation
+    5: pw.FlexColumnWidth(1.8), // Industry
+    6: pw.FlexColumnWidth(1.1), // Place of work
+    7: pw.FlexColumnWidth(1.1), // Submitted
   };
 
   /// Dedicated column widths for Survey Summary (7 columns).
@@ -237,14 +238,17 @@ abstract final class AessPdfTable {
     5: pw.FlexColumnWidth(1.1), // Reminders
   };
 
-  /// Dedicated column widths for Alumni Roster (6 columns).
+  /// Matches Operations roster export columns:
+  /// Name, Course, ID, Batch, Email, Registered, Tracer complete, Added.
   static const Map<int, pw.TableColumnWidth> alumniRosterColumnWidths = {
-    0: pw.FlexColumnWidth(2.2), // Name
-    1: pw.FlexColumnWidth(2.8), // Email
-    2: pw.FlexColumnWidth(1.1), // Course
-    3: pw.FlexColumnWidth(0.9), // Batch
-    4: pw.FlexColumnWidth(1.2), // Registered
-    5: pw.FlexColumnWidth(1.2), // Tracer
+    0: pw.FlexColumnWidth(2.0), // Name
+    1: pw.FlexColumnWidth(1.2), // Course
+    2: pw.FlexColumnWidth(1.0), // ID
+    3: pw.FlexColumnWidth(0.8), // Batch
+    4: pw.FlexColumnWidth(2.2), // Email
+    5: pw.FlexColumnWidth(1.0), // Registered
+    6: pw.FlexColumnWidth(1.1), // Tracer complete
+    7: pw.FlexColumnWidth(1.0), // Added
   };
 
   // —— Heuristics ——

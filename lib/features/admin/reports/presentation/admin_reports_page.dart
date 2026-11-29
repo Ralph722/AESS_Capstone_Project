@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'package:alumni_system/core/constants/ustp_colors.dart';
+import 'package:alumni_system/core/pdf/aess_pdf_header.dart';
 import 'package:alumni_system/core/utils/export_platform.dart';
 
 import 'package:alumni_system/features/admin/roster/data/alumni_member_service.dart';
@@ -3805,6 +3807,16 @@ class _AdminReportsScreenState extends State<AdminReportsScreen>
       return;
     }
 
+    if (preset.id == 'portal_gts_participation') {
+      await _downloadPortalGtsParticipation(
+        a,
+        format: activeFormat,
+        printPreview: activePrint,
+        filters: selection,
+      );
+      return;
+    }
+
     if (preset.id == InstitutionalChedTemplates.professionalExams) {
       await _downloadProfessionalExams(
         a,
@@ -3934,14 +3946,27 @@ class _AdminReportsScreenState extends State<AdminReportsScreen>
       return null;
     }
 
-    final selected = filters.surveyIds.isEmpty
-        ? allWaves
+    final wanted = filters.resolvedSurveyIds;
+    final selected = wanted.isEmpty
+        ? <Survey>[]
         : allWaves
-            .where((s) => filters.surveyIds.contains(s.id))
+            .where((s) => wanted.contains(s.id))
             .toList(growable: false);
     if (selected.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Select at least one Official CHED wave.')),
+        const SnackBar(
+          content: Text('Select one Official CHED GTS wave to download.'),
+        ),
+      );
+      return null;
+    }
+    if (selected.length > 1) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Pick only one Official CHED wave for this institutional download.',
+          ),
+        ),
       );
       return null;
     }
@@ -4290,6 +4315,192 @@ class _AdminReportsScreenState extends State<AdminReportsScreen>
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Downloaded $title (${format.label}).')),
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Download failed: $e')));
+    } finally {
+      if (mounted) setState(() => _downloadBusy = false);
+    }
+  }
+
+  Future<void> _downloadPortalGtsParticipation(
+    AdminReportsAnalytics a, {
+    required CustomReportFormat format,
+    required bool printPreview,
+    required ReportFilterSelection filters,
+  }) async {
+    setState(() => _downloadBusy = true);
+    try {
+      final scope = await _loadInstitutionalChedScope(a, filters);
+      if (scope == null || !mounted) return;
+
+      await _ensureSurveyRollupsLoaded();
+      if (!mounted) return;
+
+      final wave = scope.waves.first;
+      final waveTitle =
+          wave.title.trim().isEmpty ? 'Official CHED wave' : wave.title.trim();
+      final assignedBySurveyId = <String, int>{
+        for (final w in scope.waves)
+          w.id: a.assignmentCountsBySurveyId[w.id] ?? w.assignmentCount,
+      };
+      final quality = InstitutionalGtsParticipationQualityService.build(
+        waves: scope.waves,
+        responsesBySurveyId: scope.responsesBySurveyId,
+        assignedBySurveyId: assignedBySurveyId,
+        batchFilter: filters.batchYear,
+        courseFilter: filters.course,
+      );
+
+      final now = DateTime.now();
+      final template = CustomReportTemplate(
+        id: 'preset_portal_gts_participation',
+        name: 'GTS participation & portal overview',
+        sections: const [
+          CustomReportSectionId.executiveKpis,
+          CustomReportSectionId.surveySummary,
+          CustomReportSectionId.surveyParticipation,
+          CustomReportSectionId.surveyQuestions,
+        ],
+        format: format,
+        filters: _presetExportFilters(filters),
+        createdAt: now,
+        updatedAt: now,
+      );
+
+      final rollups = [
+        for (final r in _chedRollups())
+          if (r.survey.id == wave.id) r,
+      ];
+      final base = CustomReportExportService.buildDocument(
+        template: template,
+        analytics: a,
+        events: _allEvents,
+        jobs: _jobs,
+        rollups: rollups,
+        profilesByAuthUid: _registeredProfiles,
+      );
+
+      final rate = quality.responseRate;
+      final doc = CustomReportDocument(
+        title: base.title,
+        generatedAt: base.generatedAt,
+        filterSummary: [
+          'Portal KPIs: institution-wide',
+          'Wave: $waveTitle',
+          ...base.filterSummary,
+        ],
+        sections: [
+          ...base.sections,
+          CustomReportSectionData(
+            id: CustomReportSectionId.surveySummary,
+            title: 'GTS coverage (selected wave)',
+            headers: const ['Metric', 'Value'],
+            rows: [
+              ['Assigned (wave totals)', '${quality.assigned}'],
+              ['Submitted (cohort-filtered)', '${quality.submitted}'],
+              ['Pending', '${quality.pending}'],
+              [
+                'Response rate',
+                '${rate.percent.toStringAsFixed(1)}% '
+                    '(submitted ÷ assigned; assigned is not cohort-filtered)',
+              ],
+            ],
+          ),
+          CustomReportSectionData(
+            id: CustomReportSectionId.surveySummary,
+            title: 'Missing answers among submitted respondents',
+            headers: const [
+              'Item',
+              'Answered',
+              'Missing',
+              'Submitted',
+              'Missing %',
+            ],
+            rows: [
+              for (final m in quality.missingRows)
+                [
+                  m.label,
+                  '${m.answered}',
+                  '${m.missing}',
+                  '${m.submitted}',
+                  m.submitted == 0
+                      ? '-'
+                      : '${m.missingRate.percent.toStringAsFixed(1)}%',
+                ],
+            ],
+          ),
+        ],
+      );
+
+      final stem = AessReportCatalog.byDownloadsPresetId(
+            'portal_gts_participation',
+          )?.fileNameStem ??
+          'AESS_GTS_Participation_Portal_Overview';
+
+      if (printPreview || format == CustomReportFormat.pdf) {
+        await AessPdfHeader.ensureLoaded();
+        final pdf = pw.Document();
+        CustomReportExportService.addPages(pdf, doc);
+        InstitutionalGtsParticipationQualityService.addPages(
+          pdf,
+          quality,
+          title: 'Participation quality detail',
+        );
+        final bytes = await pdf.save();
+        if (!mounted) return;
+        if (printPreview) {
+          await Printing.layoutPdf(
+            onLayout: (_) async => bytes,
+            name: doc.title,
+          );
+          return;
+        }
+        tryDownloadBytesOnWeb(
+          context,
+          bytes: bytes,
+          fileName: ReportFileNames.dated(
+            stem: stem,
+            extension: 'pdf',
+            cohortScope: ReportFileNames.cohortScopeLabel(
+              batchYear: filters.batchYear,
+              course: filters.course,
+            ),
+          ),
+          mimeType: 'application/pdf',
+        );
+      } else {
+        final bytes = await CustomReportExportService.exportBytes(
+          doc: doc,
+          format: format,
+        );
+        if (!mounted) return;
+        tryDownloadBytesOnWeb(
+          context,
+          bytes: bytes,
+          fileName: ReportFileNames.dated(
+            stem: stem,
+            extension: format.fileExtension,
+            cohortScope: ReportFileNames.cohortScopeLabel(
+              batchYear: filters.batchYear,
+              course: filters.course,
+            ),
+          ),
+          mimeType: format.mimeType,
+        );
+      }
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Downloaded ${doc.title} (${format.label}).',
+            ),
+          ),
         );
       }
     } catch (e) {

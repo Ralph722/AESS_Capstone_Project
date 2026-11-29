@@ -516,6 +516,12 @@ class SurveyParticipant {
   final String? profileImageUrl;
   final SurveyResponse? response;
 
+  /// Portal account removed (`users.anonymized_at`) or deactivated.
+  final bool isRemovedAccount;
+
+  /// Linked to an active (non-deactivated) alumni list row.
+  final bool hasActiveRosterLink;
+
   const SurveyParticipant({
     required this.assignment,
     required this.displayName,
@@ -525,9 +531,15 @@ class SurveyParticipant {
     this.studentId,
     this.profileImageUrl,
     this.response,
+    this.isRemovedAccount = false,
+    this.hasActiveRosterLink = true,
   });
 
   bool get isPending => assignment.isPending;
+
+  /// Pending work that should still appear in admin Pending / reminders.
+  bool get showInPending =>
+      isPending && !isRemovedAccount && hasActiveRosterLink;
 }
 
 enum SurveyResponseEventType { opened, draftSaved, submitted }

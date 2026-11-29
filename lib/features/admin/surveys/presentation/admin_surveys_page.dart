@@ -25,8 +25,6 @@ import 'package:alumni_system/shared/widgets/admin/admin_theme.dart';
 
 enum _SurveyStatusFilter { all, draft, published, closed, archived }
 
-enum _SurveyKindFilter { all, officialChed, chedPreset, custom }
-
 enum _SurveySort { newest, oldest, titleAsc, responsesDesc }
 
 enum _SurveyPanel { list, responses, editor }
@@ -56,7 +54,7 @@ class _AdminSurveysScreenState extends State<AdminSurveysScreen>
   final Set<String> _busyIds = {};
 
   _SurveyStatusFilter _statusFilter = _SurveyStatusFilter.all;
-  _SurveyKindFilter _kindFilter = _SurveyKindFilter.all;
+  SurveyListKindFilter _kindFilter = SurveyListKindFilter.all;
   _SurveySort _sort = _SurveySort.newest;
   String _query = '';
 
@@ -208,16 +206,7 @@ class _AdminSurveysScreenState extends State<AdminSurveysScreen>
           if (!s.archived) return false;
       }
 
-      switch (_kindFilter) {
-        case _SurveyKindFilter.all:
-          break;
-        case _SurveyKindFilter.officialChed:
-          if (!s.isChedGtsBuiltin) return false;
-        case _SurveyKindFilter.chedPreset:
-          if (s.isChedGtsBuiltin || !s.isFromTemplate) return false;
-        case _SurveyKindFilter.custom:
-          if (s.isChedGtsBuiltin || s.isFromTemplate) return false;
-      }
+      if (!surveyMatchesListKindFilter(s, _kindFilter)) return false;
 
       if (_query.isNotEmpty) {
         final q = _query.toLowerCase();
@@ -691,14 +680,14 @@ class _AdminSurveysScreenState extends State<AdminSurveysScreen>
   bool get _hasActiveFilters =>
       _query.isNotEmpty ||
       _statusFilter != _SurveyStatusFilter.all ||
-      _kindFilter != _SurveyKindFilter.all;
+      _kindFilter != SurveyListKindFilter.all;
 
   void _resetFilters() {
     _searchController.clear();
     setState(() {
       _query = '';
       _statusFilter = _SurveyStatusFilter.all;
-      _kindFilter = _SurveyKindFilter.all;
+      _kindFilter = SurveyListKindFilter.all;
     });
   }
 
@@ -731,17 +720,17 @@ class _AdminSurveysScreenState extends State<AdminSurveysScreen>
         ),
       );
     }
-    if (_kindFilter != _SurveyKindFilter.all) {
+    if (_kindFilter != SurveyListKindFilter.all) {
       final label = switch (_kindFilter) {
-        _SurveyKindFilter.officialChed => 'Official CHED',
-        _SurveyKindFilter.chedPreset => 'CHED preset',
-        _SurveyKindFilter.custom => 'Custom',
-        _SurveyKindFilter.all => 'All',
+        SurveyListKindFilter.officialChed => 'Official CHED',
+        SurveyListKindFilter.custom => 'Custom',
+        SurveyListKindFilter.all => 'All',
       };
       chips.add(
         DirectoryActiveFilterChip(
           label: 'Kind: $label',
-          onRemoved: () => setState(() => _kindFilter = _SurveyKindFilter.all),
+          onRemoved: () =>
+              setState(() => _kindFilter = SurveyListKindFilter.all),
         ),
       );
     }
@@ -812,26 +801,22 @@ class _AdminSurveysScreenState extends State<AdminSurveysScreen>
       searchWidth: 260,
       filters: [
         for (final f in _SurveyStatusFilter.values) _statusChip(f),
-        DirectoryFilterField<_SurveyKindFilter>(
+        DirectoryFilterField<SurveyListKindFilter>(
           label: 'Kind',
           value: _kindFilter,
           dense: true,
           width: 140,
           items: const [
             DropdownMenuItem(
-              value: _SurveyKindFilter.all,
+              value: SurveyListKindFilter.all,
               child: Text('All kinds'),
             ),
             DropdownMenuItem(
-              value: _SurveyKindFilter.officialChed,
+              value: SurveyListKindFilter.officialChed,
               child: Text('Official CHED'),
             ),
             DropdownMenuItem(
-              value: _SurveyKindFilter.chedPreset,
-              child: Text('CHED preset'),
-            ),
-            DropdownMenuItem(
-              value: _SurveyKindFilter.custom,
+              value: SurveyListKindFilter.custom,
               child: Text('Custom'),
             ),
           ],

@@ -120,24 +120,14 @@ class ReportsDownloadsPanel extends StatelessWidget {
     'career_mobility': <CustomReportSectionId>[],
     'professional_exams': <CustomReportSectionId>[],
     'ched_compliance_master': <CustomReportSectionId>[],
-    'gts_participation_quality': <CustomReportSectionId>[],
-    'executive': [
+    'portal_gts_participation': [
       CustomReportSectionId.executiveKpis,
-      CustomReportSectionId.surveySummary,
-      CustomReportSectionId.employmentRecords,
-    ],
-    'tracer': [CustomReportSectionId.employmentRecords],
-    'ched': [
-      CustomReportSectionId.executiveKpis,
-      CustomReportSectionId.surveySummary,
-      CustomReportSectionId.surveyQuestions,
-      CustomReportSectionId.employmentRecords,
-    ],
-    'ched_wave_compare': [CustomReportSectionId.chedWaveComparison],
-    'survey': [
       CustomReportSectionId.surveySummary,
       CustomReportSectionId.surveyParticipation,
+      CustomReportSectionId.surveyQuestions,
     ],
+    'tracer': [CustomReportSectionId.employmentRecords],
+    'ched_wave_compare': [CustomReportSectionId.chedWaveComparison],
     'roster': [CustomReportSectionId.alumniRoster],
   };
 
@@ -153,12 +143,9 @@ class ReportsDownloadsPanel extends StatelessWidget {
     ],
     ReportCatalogCategory.comparisonsAndQuality: [
       'ched_wave_compare',
-      'gts_participation_quality',
-      'survey',
+      'portal_gts_participation',
     ],
     ReportCatalogCategory.operations: [
-      'executive',
-      'ched',
       'tracer',
       'roster',
     ],
@@ -172,10 +159,7 @@ class ReportsDownloadsPanel extends StatelessWidget {
     'professional_exams',
     'ched_compliance_master',
     'ched_wave_compare',
-    'gts_participation_quality',
-    'survey',
-    'executive',
-    'ched',
+    'portal_gts_participation',
     'tracer',
     'roster',
   ];
@@ -337,7 +321,7 @@ class ReportsDownloadsPanel extends StatelessWidget {
     final filterNote = schema?.notes?.trim();
     final supported = schema == null || schema.supported.isEmpty
         ? null
-        : 'Configurable filters (later): '
+        : 'Filters on download: '
             '${schema.supported.map((k) => k.label).join(', ')}.';
     final scopeText = (scope != null && scope.isNotEmpty)
         ? scope
@@ -346,12 +330,15 @@ class ReportsDownloadsPanel extends StatelessWidget {
               'cover the whole system.'
         : 'Whole system (batch and course filters do not apply). '
               '(${AessReportCatalog.institutionalScopeBadge})';
+    final sectionLine = preset.sections.isEmpty
+        ? 'Generated from the institutional CHED outcomes builder for this '
+            'template.'
+        : 'Includes: ${preset.sections.map((s) => s.label).join(', ')}. '
+            'Row counts come from the same builder that creates the file.';
     return ReportsDetailsButton.compose(
       definition: preset.definition ?? preset.description,
       calculation:
-          'Includes: '
-          '${preset.sections.map((s) => s.label).join(', ')}. Row counts '
-          'come from the same builder that creates the file.'
+          '$sectionLine'
           '${supported == null ? '' : ' $supported'}'
           '${filterNote == null || filterNote.isEmpty ? '' : ' $filterNote'}',
       scope: scopeText,
@@ -482,9 +469,11 @@ class ReportsDownloadsPanel extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      chedWaveCount == 1
-                          ? '1 CHED wave available'
-                          : '$chedWaveCount CHED waves available',
+                      chedWaveCount == 0
+                          ? 'No CHED waves with answers yet'
+                          : chedWaveCount == 1
+                              ? '1 CHED wave with answers'
+                              : '$chedWaveCount CHED waves with answers',
                       style: const TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w700,
@@ -494,8 +483,10 @@ class ReportsDownloadsPanel extends StatelessWidget {
                     const SizedBox(height: 2),
                     Text(
                       ready
-                          ? 'Select waves after choosing format'
-                          : 'Needs at least 2 waves with responses',
+                          ? 'Select 2 or more waves after choosing format'
+                          : chedWaveCount == 1
+                              ? 'Locked — needs 2+ Official CHED waves with answers'
+                              : 'Locked — publish another Official CHED wave with answers',
                       style: TextStyle(
                         fontSize: 11,
                         color: ready

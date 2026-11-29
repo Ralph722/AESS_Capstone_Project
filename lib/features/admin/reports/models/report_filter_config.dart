@@ -155,14 +155,31 @@ class ReportFilterSelection {
     );
   }
 
+  /// Resolved wave ids (singular [surveyId] and/or [surveyIds]), de-duplicated.
+  List<String> get resolvedSurveyIds {
+    final ids = <String>{
+      if (surveyId != null && surveyId!.trim().isNotEmpty) surveyId!.trim(),
+      for (final id in surveyIds)
+        if (id.trim().isNotEmpty) id.trim(),
+    };
+    return ids.toList(growable: false);
+  }
+
   /// Human-readable active scope for export covers and UI chips.
-  String scopeLabel({String allBatches = 'All batches', String allCourses = 'All courses'}) {
+  String scopeLabel({
+    String allBatches = 'All batches',
+    String allCourses = 'All courses',
+  }) {
     final parts = <String>[
       batchYear ?? allBatches,
       course ?? allCourses,
     ];
-    if (surveyId != null) parts.add('1 wave');
-    if (surveyIds.isNotEmpty) parts.add('${surveyIds.length} waves');
+    final waveCount = resolvedSurveyIds.length;
+    if (waveCount == 1) {
+      parts.add('1 wave');
+    } else if (waveCount > 1) {
+      parts.add('$waveCount waves');
+    }
     if (surveyType != null) parts.add(surveyType!);
     if (completionStatus != null) parts.add(completionStatus!);
     if (employmentStatus != null) parts.add(employmentStatus!);
@@ -232,62 +249,67 @@ abstract final class ReportFilterSchemas {
         ReportFilterKey.tracerStatus,
       },
     ),
-    // Audience-focused Institutional GTS Downloads (T1–T5).
+    // Audience-focused Institutional GTS Downloads (single wave required).
     ReportFilterSchema(
       catalogId: 'downloads.employment_employability',
       supported: {
         ReportFilterKey.batchYear,
         ReportFilterKey.course,
-        ReportFilterKey.surveyWaves,
+        ReportFilterKey.surveyWave,
       },
+      requiredKeys: {ReportFilterKey.surveyWave},
       notes:
-          'Select one or more Official CHED waves. Leave waves empty to include '
-          'all published/closed Official CHED waves with submissions. Course/'
-          'batch filters act as the program view for this pack.',
+          'Pick one Official CHED wave. Course/batch filters act as the '
+          'program view for this pack.',
     ),
     ReportFilterSchema(
       catalogId: 'downloads.curriculum_competency',
       supported: {
         ReportFilterKey.batchYear,
         ReportFilterKey.course,
-        ReportFilterKey.surveyWaves,
+        ReportFilterKey.surveyWave,
       },
+      requiredKeys: {ReportFilterKey.surveyWave},
     ),
     ReportFilterSchema(
       catalogId: 'downloads.industry_placement',
       supported: {
         ReportFilterKey.batchYear,
         ReportFilterKey.course,
-        ReportFilterKey.surveyWaves,
+        ReportFilterKey.surveyWave,
       },
+      requiredKeys: {ReportFilterKey.surveyWave},
     ),
     ReportFilterSchema(
       catalogId: 'downloads.career_mobility',
       supported: {
         ReportFilterKey.batchYear,
         ReportFilterKey.course,
-        ReportFilterKey.surveyWaves,
+        ReportFilterKey.surveyWave,
       },
+      requiredKeys: {ReportFilterKey.surveyWave},
     ),
     ReportFilterSchema(
       catalogId: 'downloads.professional_exams',
       supported: {
         ReportFilterKey.batchYear,
         ReportFilterKey.course,
-        ReportFilterKey.surveyWaves,
+        ReportFilterKey.surveyWave,
       },
+      requiredKeys: {ReportFilterKey.surveyWave},
       notes:
-          'Select Official CHED waves (empty = all with submissions). Cohort '
-          'filters apply to submitted respondents used for Q13 exam tallies.',
+          'Pick one Official CHED wave. Cohort filters apply to submitted '
+          'respondents used for Q13 exam tallies.',
     ),
     ReportFilterSchema(
       catalogId: 'downloads.ched_compliance_master',
       supported: {
         ReportFilterKey.batchYear,
         ReportFilterKey.course,
-        ReportFilterKey.surveyWaves,
+        ReportFilterKey.surveyWave,
         ReportFilterKey.surveyType,
       },
+      requiredKeys: {ReportFilterKey.surveyWave},
       notes:
           'Use Compare by to add a batch or program trend table to the pack. '
           'Aggregatable choice items only. For wave-to-wave deltas use CHED '
@@ -298,11 +320,26 @@ abstract final class ReportFilterSchemas {
       supported: {
         ReportFilterKey.batchYear,
         ReportFilterKey.course,
-        ReportFilterKey.surveyWaves,
+        ReportFilterKey.surveyWave,
       },
+      requiredKeys: {ReportFilterKey.surveyWave},
       notes:
-          'Select Official CHED waves (empty = all with submissions). Cohort '
-          'filters apply to submitted respondents; assigned remains wave totals.',
+          'Pick one Official CHED wave. Cohort filters apply to submitted '
+          'respondents; assigned remains wave assignment totals.',
+    ),
+    ReportFilterSchema(
+      catalogId: 'downloads.portal_gts_participation',
+      supported: {
+        ReportFilterKey.batchYear,
+        ReportFilterKey.course,
+        ReportFilterKey.surveyWave,
+      },
+      requiredKeys: {ReportFilterKey.surveyWave},
+      notes:
+          'Portal KPIs and survey list are institution-wide. Participation '
+          'quality and CHED question rollups use the selected Official CHED '
+          'wave; batch/course filter those respondents. Employment rows are '
+          'not included — use Alumni employment records extract.',
     ),
   ];
 

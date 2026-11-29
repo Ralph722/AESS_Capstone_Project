@@ -25,35 +25,40 @@ void main() {
 
     test('selection constrainedTo drops unsupported keys', () {
       final schema = ReportFilterSchemas.byCatalogId(
-        'downloads.survey_participation',
+        'downloads.alumni_employment_records',
       )!;
       const selection = ReportFilterSelection(
         batchYear: '2024',
         course: 'BSIT',
         surveyType: 'Official CHED GTS',
+        employmentStatus: 'employedOnly',
       );
       final constrained = selection.constrainedTo(schema);
-      expect(constrained.batchYear, isNull);
-      expect(constrained.course, isNull);
-      expect(constrained.surveyType, 'Official CHED GTS');
+      expect(constrained.batchYear, '2024');
+      expect(constrained.course, 'BSIT');
+      expect(constrained.surveyType, isNull);
+      expect(constrained.employmentStatus, 'employedOnly');
     });
 
-    test('employment employability declares cohort and wave filters', () {
+    test('employment employability requires a single Official CHED wave', () {
       final schema = ReportFilterSchemas.byCatalogId(
         'downloads.employment_employability',
       )!;
       expect(schema.supports(ReportFilterKey.batchYear), isTrue);
       expect(schema.supports(ReportFilterKey.course), isTrue);
-      expect(schema.supports(ReportFilterKey.surveyWaves), isTrue);
+      expect(schema.supports(ReportFilterKey.surveyWave), isTrue);
+      expect(schema.supports(ReportFilterKey.surveyWaves), isFalse);
+      expect(schema.requiredKeys, contains(ReportFilterKey.surveyWave));
     });
 
-    test('career mobility and compliance master share wave/cohort filters', () {
+    test('career mobility and compliance master share single-wave filters', () {
       for (final id in [
         'career_mobility',
         'ched_compliance_master',
       ]) {
         final schema = ReportFilterSchemas.forDownloadsPreset(id)!;
-        expect(schema.supports(ReportFilterKey.surveyWaves), isTrue, reason: id);
+        expect(schema.supports(ReportFilterKey.surveyWave), isTrue, reason: id);
+        expect(schema.supports(ReportFilterKey.surveyWaves), isFalse, reason: id);
         expect(schema.supports(ReportFilterKey.course), isTrue, reason: id);
       }
     });

@@ -56,16 +56,26 @@ void main() {
       }
     });
 
-    test('participation quality remains wired under comparisons', () {
-      const id = InstitutionalChedTemplates.gtsParticipationQuality;
-      expect(InstitutionalChedTemplates.isInstitutionalChedPreset(id), isTrue);
+    test('portal GTS participation pack replaces the four overlapping cards', () {
+      const id = 'portal_gts_participation';
       expect(AessReportCatalog.byDownloadsPresetId(id)?.isAvailable, isTrue);
       expect(
         ReportsDownloadsPanel.presets.any((p) => p.id == id),
         isTrue,
       );
       expect(ReportFilterSchemas.forDownloadsPreset(id), isNotNull);
-      expect(AessReportCatalog.planned, isEmpty);
+      expect(
+        ReportsDownloadsPanel.categoryPresetIds[
+            ReportCatalogCategory.comparisonsAndQuality],
+        contains(id),
+      );
+      expect(
+        ReportsDownloadsPanel.presets.any(
+          (p) => p.id == InstitutionalChedTemplates.gtsParticipationQuality,
+        ),
+        isFalse,
+      );
+      expect(AessReportCatalog.planned, isNotEmpty);
     });
 
     test('T1 employment pack is narrower than compliance master', () {

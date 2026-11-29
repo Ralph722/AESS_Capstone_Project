@@ -95,16 +95,21 @@ class _ReportsDownloadConfigDialogState
   late CustomReportEmploymentFilter _employment;
   late CustomReportFormat _format;
 
+  bool get _singleWave =>
+      widget.schema.supports(ReportFilterKey.surveyWave) &&
+      !widget.schema.supports(ReportFilterKey.surveyWaves);
+
+  bool get _waveRequired =>
+      widget.schema.requiredKeys.contains(ReportFilterKey.surveyWave) ||
+      widget.schema.requiredKeys.contains(ReportFilterKey.surveyWaves);
+
   @override
   void initState() {
     super.initState();
     final f = widget.initialFilters;
     _batchYear = f.batchYear;
     _course = f.course;
-    _waveIds = {...f.surveyIds};
-    if (_waveIds.isEmpty && f.surveyId != null) {
-      _waveIds = {f.surveyId!};
-    }
+    _waveIds = {...f.resolvedSurveyIds};
     _surveyType = f.surveyType ??
         (widget.preset.id ==
                 InstitutionalChedTemplates.chedComplianceMaster
@@ -114,15 +119,31 @@ class _ReportsDownloadConfigDialogState
     _tracer = CustomReportTracerFilter.all;
     _employment = CustomReportEmploymentFilter.all;
     _format = widget.initialFormat;
+
+    // Single-wave presets default to the newest Official CHED wave.
+    if (_singleWave && _waveIds.isEmpty && widget.chedWaves.isNotEmpty) {
+      final sorted = List<Survey>.from(widget.chedWaves)
+        ..sort((a, b) {
+          final aAt = a.publishedAt ?? a.openAt ?? a.createdAt;
+          final bAt = b.publishedAt ?? b.openAt ?? b.createdAt;
+          return bAt.compareTo(aAt);
+        });
+      _waveIds = {sorted.first.id};
+    }
   }
 
-  ReportFilterSelection get _selection => ReportFilterSelection(
-        batchYear: _batchYear,
-        course: _course,
-        surveyIds: _waveIds.toList(growable: false),
-        surveyId: _waveIds.length == 1 ? _waveIds.first : null,
-        surveyType: _surveyType,
-      ).constrainedTo(widget.schema);
+  ReportFilterSelection get _selection {
+    final ids = _waveIds.toList(growable: false);
+    return ReportFilterSelection(
+      batchYear: _batchYear,
+      course: _course,
+      surveyIds: _singleWave ? const [] : ids,
+      surveyId: _singleWave
+          ? (ids.isEmpty ? null : ids.first)
+          : (ids.length == 1 ? ids.first : null),
+      surveyType: _surveyType,
+    ).constrainedTo(widget.schema);
+  }
 
   String get _privacyLabel {
     final entry = widget.preset.catalogId == null
@@ -137,12 +158,22 @@ class _ReportsDownloadConfigDialogState
 
   void _toggleWave(String id) {
     setState(() {
+      if (_singleWave) {
+        _waveIds = {id};
+        return;
+      }
       if (_waveIds.contains(id)) {
         _waveIds.remove(id);
       } else {
         _waveIds.add(id);
       }
     });
+  }
+
+  bool get _canConfirm {
+    if (!_waveRequired) return true;
+    if (_singleWave) return _waveIds.length == 1;
+    return _waveIds.isNotEmpty;
   }
 
   @override
@@ -349,9 +380,11 @@ class _ReportsDownloadConfigDialogState
                   schema.supports(ReportFilterKey.surveyWave)) ...[
                 const SizedBox(height: 14),
                 Text(
-                  schema.supports(ReportFilterKey.surveyWaves)
-                      ? 'Official CHED waves (optional — empty = all)'
-                      : 'Official CHED wave',
+                  _singleWave
+                      ? (_waveRequired
+                          ? 'Official CHED wave (required)'
+                          : 'Official CHED wave')
+                      : 'Official CHED waves (optional — empty = all)',
                   style: const TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w700,
@@ -367,6 +400,26 @@ class _ReportsDownloadConfigDialogState
                       color: AdminReportsTheme.warning,
                     ),
                   )
+                else if (_singleWave)
+                  DirectoryFilterField<String>(
+                    label: 'Tracer wave',
+                    value: _waveIds.isEmpty ? sortedWaves.first.id : _waveIds.first,
+                    items: [
+                      for (final s in sortedWaves)
+                        DropdownMenuItem(
+                          value: s.id,
+                          child: Text(
+                            '${s.title.trim().isEmpty ? 'Untitled' : s.title} '
+                            '(${dateFmt.format(s.publishedAt ?? s.openAt ?? s.createdAt)})',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                    ],
+                    onChanged: (id) {
+                      if (id != null) _toggleWave(id);
+                    },
+                  )
                 else
                   ConstrainedBox(
                     constraints: const BoxConstraints(maxHeight: 180),
@@ -379,13 +432,16 @@ class _ReportsDownloadConfigDialogState
                         final stamp = dateFmt.format(
                           s.publishedAt ?? s.openAt ?? s.createdAt,
                         );
+                        final title = s.title.trim().isEmpty
+                            ? 'Untitled'
+                            : s.title;
                         return CheckboxListTile(
                           dense: true,
                           contentPadding: EdgeInsets.zero,
                           value: selected,
                           onChanged: (_) => _toggleWave(s.id),
                           title: Text(
-                            s.title.trim().isEmpty ? 'Untitled' : s.title,
+                            title,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
@@ -436,37 +492,39 @@ class _ReportsDownloadConfigDialogState
         ),
         FilledButton.icon(
           style: AdminButtonStyles.filled(),
-          onPressed: () {
-            var selection = _selection;
-            // Attach registration/tracer/employment via CustomReportFilters later;
-            // stash encoded names on unused string fields when supported.
-            if (schema.supports(ReportFilterKey.registrationStatus) ||
-                schema.supports(ReportFilterKey.tracerStatus) ||
-                schema.supports(ReportFilterKey.employmentStatus)) {
-              selection = selection.copyWith(
-                registrationStatus: schema.supports(
-                  ReportFilterKey.registrationStatus,
-                )
-                    ? _registration.name
-                    : null,
-                tracerStatus: schema.supports(ReportFilterKey.tracerStatus)
-                    ? _tracer.name
-                    : null,
-                employmentStatus:
-                    schema.supports(ReportFilterKey.employmentStatus)
-                        ? _employment.name
-                        : null,
-              );
-            }
-            Navigator.pop(
-              context,
-              ReportsDownloadConfigResult(
-                filters: selection,
-                format: _format,
-                printPreview: widget.printPreview,
-              ),
-            );
-          },
+          onPressed: !_canConfirm
+              ? null
+              : () {
+                  var selection = _selection;
+                  // Attach registration/tracer/employment via CustomReportFilters later;
+                  // stash encoded names on unused string fields when supported.
+                  if (schema.supports(ReportFilterKey.registrationStatus) ||
+                      schema.supports(ReportFilterKey.tracerStatus) ||
+                      schema.supports(ReportFilterKey.employmentStatus)) {
+                    selection = selection.copyWith(
+                      registrationStatus: schema.supports(
+                        ReportFilterKey.registrationStatus,
+                      )
+                          ? _registration.name
+                          : null,
+                      tracerStatus: schema.supports(ReportFilterKey.tracerStatus)
+                          ? _tracer.name
+                          : null,
+                      employmentStatus:
+                          schema.supports(ReportFilterKey.employmentStatus)
+                              ? _employment.name
+                              : null,
+                    );
+                  }
+                  Navigator.pop(
+                    context,
+                    ReportsDownloadConfigResult(
+                      filters: selection,
+                      format: _format,
+                      printPreview: widget.printPreview,
+                    ),
+                  );
+                },
           icon: Icon(
             widget.printPreview ? Icons.print_outlined : Icons.download_outlined,
             size: 18,

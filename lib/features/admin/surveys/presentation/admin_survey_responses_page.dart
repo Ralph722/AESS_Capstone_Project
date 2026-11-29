@@ -250,7 +250,7 @@ class _AdminSurveyResponsesScreenState extends State<AdminSurveyResponsesScreen>
         _responses = responses;
         _selectedUserIds.removeWhere(
           (id) => !participants.any(
-            (p) => p.assignment.userId == id && p.isPending,
+            (p) => p.assignment.userId == id && p.showInPending,
           ),
         );
         _isLoading = false;
@@ -1620,7 +1620,7 @@ class _AdminSurveyResponsesScreenState extends State<AdminSurveyResponsesScreen>
     final scopedSubmitted =
         scopedParticipants.where((p) => !p.isPending).toList(growable: false);
     final scopedPending =
-        scopedParticipants.where((p) => p.isPending).toList(growable: false);
+        scopedParticipants.where((p) => p.showInPending).toList(growable: false);
 
     switch (choice.report) {
       case SurveyExportReportKind.responses:

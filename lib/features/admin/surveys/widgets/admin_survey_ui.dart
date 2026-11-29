@@ -204,6 +204,20 @@ class SurveyStatusChip extends StatelessWidget {
 
 enum SurveyKindLabel { officialChed, chedPreset, custom }
 
+/// Surveys list Kind filter — excludes legacy "CHED preset" (display-only).
+enum SurveyListKindFilter { all, officialChed, custom }
+
+bool surveyMatchesListKindFilter(Survey survey, SurveyListKindFilter filter) {
+  switch (filter) {
+    case SurveyListKindFilter.all:
+      return true;
+    case SurveyListKindFilter.officialChed:
+      return survey.isChedGtsBuiltin;
+    case SurveyListKindFilter.custom:
+      return !survey.isChedGtsBuiltin;
+  }
+}
+
 SurveyKindLabel surveyKindLabelFor(Survey survey) {
   if (survey.isChedGtsBuiltin) return SurveyKindLabel.officialChed;
   if (survey.isFromTemplate) return SurveyKindLabel.chedPreset;

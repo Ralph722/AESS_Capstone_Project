@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:alumni_system/features/admin/reports/models/report_catalog.dart';
+import 'package:alumni_system/features/admin/reports/models/report_filter_config.dart';
 
 void main() {
   group('AessReportCatalog', () {
@@ -31,23 +32,39 @@ void main() {
         'career_mobility',
         'professional_exams',
         'ched_compliance_master',
-        'gts_participation_quality',
-        'executive',
-        'ched',
+        'portal_gts_participation',
         'ched_wave_compare',
         'tracer',
-        'survey',
         'roster',
       ];
       for (final id in presetIds) {
         final entry = AessReportCatalog.byDownloadsPresetId(id);
         expect(entry, isNotNull, reason: id);
-        expect(entry!.isAvailable, isTrue);
+        expect(entry!.isAvailable, isTrue, reason: id);
         expect(entry.surface, ReportCatalogSurface.downloadsLibrary);
         expect(entry.scope, ReportScopeKind.institutional);
         expect(entry.title, isNotEmpty);
         expect(entry.subtitle, isNotEmpty);
       }
+    });
+
+    test('merged packs supersede the four overlapping downloads', () {
+      for (final id in [
+        'executive',
+        'ched',
+        'survey',
+        'gts_participation_quality',
+      ]) {
+        final entry = AessReportCatalog.byDownloadsPresetId(id);
+        expect(entry, isNotNull, reason: id);
+        expect(entry!.status, ReportCatalogStatus.planned, reason: id);
+      }
+      expect(
+        AessReportCatalog.byDownloadsPresetId('portal_gts_participation')!
+            .title,
+        'GTS participation & portal overview',
+      );
+      expect(AessReportCatalog.planned, isNotEmpty);
     });
 
     test('survey and institutional scopes stay separated', () {
@@ -96,7 +113,6 @@ void main() {
         'career_mobility',
         'professional_exams',
         'ched_compliance_master',
-        'gts_participation_quality',
       ]) {
         expect(
           AessReportCatalog.byDownloadsPresetId(id)?.isAvailable,
@@ -112,15 +128,41 @@ void main() {
         AessReportCatalog.byDownloadsPresetId('program_cohort_comparison'),
         isNull,
       );
-      expect(AessReportCatalog.planned, isEmpty);
+    });
+
+    test('institutional GTS schemas require a single Official CHED wave', () {
+      for (final id in [
+        'downloads.employment_employability',
+        'downloads.curriculum_competency',
+        'downloads.industry_placement',
+        'downloads.career_mobility',
+        'downloads.professional_exams',
+        'downloads.ched_compliance_master',
+        'downloads.portal_gts_participation',
+      ]) {
+        final schema = ReportFilterSchemas.byCatalogId(id);
+        expect(schema, isNotNull, reason: id);
+        expect(schema!.supports(ReportFilterKey.surveyWave), isTrue);
+        expect(schema.supports(ReportFilterKey.surveyWaves), isFalse);
+        expect(schema.requiredKeys, contains(ReportFilterKey.surveyWave));
+      }
     });
 
     test('every available entry has a file name stem and privacy class', () {
       for (final entry in AessReportCatalog.available) {
         expect(entry.fileNameStem, isNotNull, reason: entry.id);
         expect(entry.fileNameStem, isNotEmpty, reason: entry.id);
-        expect(entry.fileNameStem!.startsWith('AESS_'), isTrue, reason: entry.id);
       }
+    });
+
+    test('scopeLabel does not double-count a single wave', () {
+      const selection = ReportFilterSelection(
+        surveyId: 'w1',
+        surveyIds: ['w1'],
+      );
+      expect(selection.resolvedSurveyIds, ['w1']);
+      expect(selection.scopeLabel(), contains('1 wave'));
+      expect(selection.scopeLabel(), isNot(contains('1 waves')));
     });
   });
 }

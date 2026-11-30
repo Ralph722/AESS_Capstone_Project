@@ -14,7 +14,6 @@ import 'package:alumni_system/shared/widgets/admin/admin_buttons.dart';
 import 'package:alumni_system/shared/widgets/admin/admin_compact_header.dart';
 import 'package:alumni_system/shared/widgets/admin/admin_confirm_dialog.dart';
 import 'package:alumni_system/shared/widgets/admin/admin_density.dart';
-import 'package:alumni_system/shared/widgets/admin/admin_dialogs.dart';
 import 'package:alumni_system/shared/widgets/admin/admin_form_layout.dart';
 import 'package:alumni_system/shared/widgets/admin/admin_metric_ribbon.dart';
 import 'package:alumni_system/shared/widgets/admin/admin_pagination.dart';
@@ -35,6 +34,7 @@ class AdminJobManagement extends StatefulWidget {
     this.service,
     this.interestService,
     this.engagementLoader,
+    this.deadlinePicker,
   });
 
   /// Switches admin shell menu (e.g. Messages = 6) after deep-links.
@@ -44,6 +44,7 @@ class AdminJobManagement extends StatefulWidget {
   final JobService? service;
   final JobInterestService? interestService;
   final JobEngagementLoader? engagementLoader;
+  final Future<DateTime?> Function()? deadlinePicker;
 
   @override
   State<AdminJobManagement> createState() => _AdminJobManagementState();
@@ -64,7 +65,9 @@ class _AdminJobManagementState extends State<AdminJobManagement>
   bool _loading = true;
   bool _hasLoaded = false;
   String? _error;
+  /// Browse tab: `active` | `all` | `archived`. Drafts use [_showDrafts] chip.
   String _status = 'active';
+  bool _showDrafts = false;
   String _category = 'all';
   String _jobType = 'all';
   String _experience = 'all';
@@ -82,8 +85,45 @@ class _AdminJobManagementState extends State<AdminJobManagement>
 
   int get _draftCount => _jobs.where((j) => j.status == 'draft').length;
   int get _activeCount => _jobs.where((j) => j.status == 'active').length;
-  int get _expiredCount => _jobs.where((j) => j.status == 'expired').length;
-  int get _archivedCount => _jobs.where((j) => j.status == 'archived').length;
+  /// Archived browse includes legacy `expired` rows until migrated.
+  int get _archivedCount => _jobs
+      .where((j) => j.status == 'archived' || j.status == 'expired')
+      .length;
+  int get _allNonDraftCount =>
+      _jobs.where((j) => j.status != 'draft').length;
+
+  bool _matchesBrowseStatus(JobPosting j) {
+    if (_showDrafts) return j.status == 'draft';
+    switch (_status) {
+      case 'all':
+        return j.status != 'draft';
+      case 'archived':
+        return j.status == 'archived' || j.status == 'expired';
+      case 'active':
+      default:
+        return j.status == 'active';
+    }
+  }
+
+  void _selectBrowseTab(String status) {
+    setState(() {
+      _status = status;
+      _showDrafts = false;
+      _page = 0;
+    });
+  }
+
+  void _toggleDraftsChip() {
+    setState(() {
+      if (_showDrafts) {
+        _showDrafts = false;
+      } else {
+        _showDrafts = true;
+        _status = 'active';
+      }
+      _page = 0;
+    });
+  }
 
   @override
   void initState() {
@@ -129,7 +169,7 @@ class _AdminJobManagementState extends State<AdminJobManagement>
   List<JobPosting> get _filtered {
     final q = _searchController.text.trim().toLowerCase();
     var list = _jobs.where((j) {
-      if (_status != 'all' && j.status != _status) return false;
+      if (!_matchesBrowseStatus(j)) return false;
       if (_category != 'all' && j.category != _category) return false;
       if (_jobType != 'all' && j.jobType != _jobType) return false;
       if (_experience != 'all' && j.experienceLevel != _experience) {
@@ -172,10 +212,11 @@ class _AdminJobManagementState extends State<AdminJobManagement>
     return double.tryParse(m.group(0)!.replaceAll(',', '')) ?? 0;
   }
 
+  /// Toolbar filters only — browse tabs (Active / All / Archived) are not filters.
   bool get _hasFilters {
     final q = _searchController.text.trim();
     return q.isNotEmpty ||
-        _status != 'active' ||
+        _showDrafts ||
         _category != 'all' ||
         _jobType != 'all' ||
         _experience != 'all' ||
@@ -186,7 +227,7 @@ class _AdminJobManagementState extends State<AdminJobManagement>
   void _resetFilters() {
     setState(() {
       _searchController.clear();
-      _status = 'active';
+      _showDrafts = false;
       _category = 'all';
       _jobType = 'all';
       _experience = 'all';
@@ -213,21 +254,6 @@ class _AdminJobManagementState extends State<AdminJobManagement>
     }
   }
 
-  String _statusLabel(String value) {
-    switch (value) {
-      case 'draft':
-        return 'Draft';
-      case 'active':
-        return 'Active';
-      case 'expired':
-        return 'Expired';
-      case 'archived':
-        return 'Archived';
-      default:
-        return 'All';
-    }
-  }
-
   List<Widget> _activeFilterChips() {
     final chips = <Widget>[];
     final q = _searchController.text.trim();
@@ -242,12 +268,12 @@ class _AdminJobManagementState extends State<AdminJobManagement>
         ),
       );
     }
-    if (_status != 'active') {
+    if (_showDrafts) {
       chips.add(
         DirectoryActiveFilterChip(
-          label: 'Status: ${_statusLabel(_status)}',
+          label: 'Drafts',
           onRemoved: () => setState(() {
-            _status = 'active';
+            _showDrafts = false;
             _page = 0;
           }),
         ),
@@ -315,30 +341,12 @@ class _AdminJobManagementState extends State<AdminJobManagement>
     final result = await showAdminDialogSurface<bool>(
       context: context,
       maxWidth: kAdminDialogXl,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 14, 12, 8),
-            child: AdminModalHeader(
-              title: job == null ? 'Post new job' : 'Edit job',
-              subtitle: job == null
-                  ? 'Share a career opportunity with alumni'
-                  : 'Update posting details and targeting',
-              icon: Icons.work_outline,
-              onClose: () => Navigator.pop(context),
-            ),
-          ),
-          const Divider(height: 12, color: AdminColors.border),
-          Expanded(
-            child: AddJobDialog(
-              job: job,
-              service: _jobService,
-              onJobAdded: (_) {},
-              onJobUpdated: (_) {},
-            ),
-          ),
-        ],
+      child: AddJobDialog(
+        job: job,
+        service: _jobService,
+        deadlinePicker: widget.deadlinePicker,
+        onJobAdded: (_) {},
+        onJobUpdated: (_) {},
       ),
     );
     if (result == true) await _load();
@@ -422,7 +430,11 @@ class _AdminJobManagementState extends State<AdminJobManagement>
     try {
       await _jobService.duplicateJob(job.id);
       _showSnack('Job duplicated as draft');
-      setState(() => _status = 'draft');
+      setState(() {
+        _showDrafts = true;
+        _status = 'active';
+        _page = 0;
+      });
       await _load();
     } catch (e) {
       _showSnack(
@@ -502,52 +514,22 @@ class _AdminJobManagementState extends State<AdminJobManagement>
           AdminSaaSTabSpec(
             label: 'Active',
             icon: Icons.check_circle_outline,
-            count: _hasLoaded ? _activeCount : null,
-            isSelected: _status == 'active',
-            onTap: () => setState(() {
-              _status = 'active';
-              _page = 0;
-            }),
+            isSelected: !_showDrafts && _status == 'active',
+            onTap: () => _selectBrowseTab('active'),
           ),
           AdminSaaSTabSpec(
-            label: 'Draft',
-            icon: Icons.edit_note_outlined,
-            count: _hasLoaded ? _draftCount : null,
-            isSelected: _status == 'draft',
-            onTap: () => setState(() {
-              _status = 'draft';
-              _page = 0;
-            }),
-          ),
-          AdminSaaSTabSpec(
-            label: 'Expired',
-            icon: Icons.event_busy_outlined,
-            count: _hasLoaded ? _expiredCount : null,
-            isSelected: _status == 'expired',
-            onTap: () => setState(() {
-              _status = 'expired';
-              _page = 0;
-            }),
+            label: 'All',
+            icon: Icons.work_outline,
+            count: _hasLoaded ? _allNonDraftCount : null,
+            isSelected: !_showDrafts && _status == 'all',
+            onTap: () => _selectBrowseTab('all'),
           ),
           AdminSaaSTabSpec(
             label: 'Archived',
             icon: Icons.archive_outlined,
             count: _hasLoaded ? _archivedCount : null,
-            isSelected: _status == 'archived',
-            onTap: () => setState(() {
-              _status = 'archived';
-              _page = 0;
-            }),
-          ),
-          AdminSaaSTabSpec(
-            label: 'All',
-            icon: Icons.work_outline,
-            count: _hasLoaded ? _jobs.length : null,
-            isSelected: _status == 'all',
-            onTap: () => setState(() {
-              _status = 'all';
-              _page = 0;
-            }),
+            isSelected: !_showDrafts && _status == 'archived',
+            onTap: () => _selectBrowseTab('archived'),
           ),
         ],
       ),
@@ -603,6 +585,11 @@ class _AdminJobManagementState extends State<AdminJobManagement>
       onResetFilters: _resetFilters,
       activeFilterChips: _activeFilterChips(),
       filters: [
+        DirectoryToolbarFilterChip(
+          label: _draftCount == 0 ? 'Draft' : 'Draft ($_draftCount)',
+          selected: _showDrafts,
+          onSelected: (_) => _toggleDraftsChip(),
+        ),
         DirectoryFilterField<String>(
           label: 'Category',
           value: _category,
@@ -748,12 +735,18 @@ class _AdminJobManagementState extends State<AdminJobManagement>
         icon: Icons.work_off_outlined,
         title: catalogEmpty
             ? 'No job postings yet'
-            : (_hasFilters ? 'No matching job postings' : 'No active job postings'),
+            : (_hasFilters
+                ? 'No matching job postings'
+                : (_showDrafts
+                    ? 'No draft job postings'
+                    : 'No active job postings')),
         message: catalogEmpty
             ? 'Post a career opportunity to share it with alumni.'
             : (_hasFilters
                   ? 'Try clearing filters or searching with a different keyword.'
-                  : 'Switch to Draft, Expired, or Archived to review other postings.'),
+                  : (_showDrafts
+                      ? 'Save a job as draft from the composer, or clear the Draft filter.'
+                      : 'Open All or Archived, or use the Draft chip to review other postings.')),
         primaryAction: catalogEmpty
             ? AdminStateAction(
                 label: 'Post new job',
@@ -767,12 +760,9 @@ class _AdminJobManagementState extends State<AdminJobManagement>
                       onPressed: _resetFilters,
                     )
                   : AdminStateAction(
-                      label: 'Show all statuses',
+                      label: 'Show all jobs',
                       icon: Icons.work_outline,
-                      onPressed: () => setState(() {
-                        _status = 'all';
-                        _page = 0;
-                      }),
+                      onPressed: () => _selectBrowseTab('all'),
                     )),
       );
     }
@@ -790,11 +780,6 @@ class _AdminJobManagementState extends State<AdminJobManagement>
             child: ListView(
               padding: const EdgeInsets.only(bottom: AdminDensity.space2),
               children: [
-                DirectoryResultsBar(
-                  message:
-                      '${filtered.length} job${filtered.length == 1 ? '' : 's'}',
-                ),
-                const SizedBox(height: AdminDensity.space1),
                 ...pageItems.map(
                   (job) => AdminJobCard(
                     job: job,

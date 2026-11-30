@@ -13,6 +13,22 @@ The official CHED GTS is a **locked, code-defined form** (`ched_gts_builtin` sch
 
 Custom blank surveys still use the generic question editor and separate take page.
 
+## Returning respondents (first-job history after Q22)
+
+When a prior submitted CHED GTS exists, answering **Q22** reuses stable first-job answers as **read-only** and shows a one-time notice (Continue / Review).
+
+| Item | Q22 = Yes | Q22 = No |
+|------|-----------|----------|
+| Stable first-job (24a/24b, 28, 29, 31, 32, 33) | Prefill + read-only when visible | Prefill + read-only when visible (24a/24b stay hidden by skip rules) |
+| **30.1** First Job | Prefill + read-only | Prefill + read-only |
+| **30.2** Current Job | Editable | Editable |
+| **23** staying reasons | Prefill, editable | Hidden |
+| **27** tenure in first job | Prefill, editable (may grow) | Prefill + read-only |
+| **26** changing reasons | Hidden | Read-only if prior had it; else ask |
+| **34** | Editable | Editable |
+
+Edge case: prior **Q22 = No** and current **Q22 = Yes** → no auto-lock (full re-answer). Q31 is not prefilled from live salary; only from prior GTS via this path. Q30 requires **both** columns. Help text clarifies that current job is not “second job.”
+
 ## Skip rules (enforced)
 
 | Trigger | Behavior |
@@ -23,7 +39,7 @@ Custom blank surveys still use the generic question editor and separate take pag
 | **20** = Others, please specify | Show line-of-business specify text (campus addition; not on the official paper list) |
 | **22** = Yes | Show **23**, **24**; hide **26** |
 | **22** = No | Show **26**; hide **23–25**; continue to **27+** |
-| **24** = No | Skip **25** (reasons for accepting); show **26** (reasons for changing job) |
+| **24** = No (and **22** = Yes) | Skip **25** and **26**; continue at **27+**. Paper said “proceed to Question 26”; the app diverges so first-job holders are not asked reasons for changing job. |
 | **24** = Yes | Show **25**; hide **26** |
 | **32** = No | Hide **33** |
 | **32** = Yes | Show **33** |
@@ -62,5 +78,6 @@ Works for builtin and legacy clone surveys. Builtin sheets label columns by CHED
 | `lib/features/surveys/ched_gts/ched_gts_visibility.dart` | Skip engine |
 | `lib/features/surveys/ched_gts/ched_gts_form.dart` | Digitized UI |
 | `lib/features/surveys/ched_gts/ched_gts_prefill.dart` | Profile/employment prefill |
+| `lib/features/surveys/ched_gts/ched_gts_first_job_history.dart` | Returning-respondent first-job lock after Q22 |
 | `lib/features/alumni/tracer/presentation/tracer_page.dart` | Inline take |
 | `test/ched_gts/ched_gts_visibility_test.dart` | Skip-rule tests |

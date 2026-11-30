@@ -81,7 +81,7 @@ class _AdminDssScreenState extends State<AdminDssScreen>
   _DssPanel _panel = _DssPanel.list;
   String? _activeFlagId;
 
-  _DssStatusFilter _statusFilter = _DssStatusFilter.all;
+  _DssStatusFilter _statusFilter = _DssStatusFilter.queue;
   String _ruleFilter = '';
   DssPriority? _priorityFilter;
   _DssDueFilter _dueFilter = _DssDueFilter.all;
@@ -277,7 +277,7 @@ class _AdminDssScreenState extends State<AdminDssScreen>
   }
 
   bool get _hasActiveFilters =>
-      _statusFilter != _DssStatusFilter.all ||
+      _statusFilter != _DssStatusFilter.queue ||
       _ruleFilter.isNotEmpty ||
       _priorityFilter != null ||
       _dueFilter != _DssDueFilter.all ||
@@ -320,7 +320,7 @@ class _AdminDssScreenState extends State<AdminDssScreen>
   void _resetFilters() {
     _searchController.clear();
     setState(() {
-      _statusFilter = _DssStatusFilter.all;
+      _statusFilter = _DssStatusFilter.queue;
       _ruleFilter = '';
       _priorityFilter = null;
       _dueFilter = _DssDueFilter.all;
@@ -429,12 +429,12 @@ class _AdminDssScreenState extends State<AdminDssScreen>
 
   List<Widget> _activeFilterChips() {
     final chips = <Widget>[];
-    if (_statusFilter != _DssStatusFilter.all) {
+    if (_statusFilter != _DssStatusFilter.queue) {
       chips.add(
         DirectoryActiveFilterChip(
           label: 'Status: ${_statusFilterLabel(_statusFilter)}',
           onRemoved: () =>
-              setState(() => _statusFilter = _DssStatusFilter.all),
+              setState(() => _statusFilter = _DssStatusFilter.queue),
         ),
       );
     }

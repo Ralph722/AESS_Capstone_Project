@@ -192,6 +192,7 @@ Good day! Please complete this GTS questionnaire as accurately & frankly as poss
     - [ ] No
 
     *If NO, proceed to Question 26.*
+    *(App divergence: when item 22 = Yes, skip 25/26 and continue at 27+ so first-job holders are not asked reasons for changing job.)*
 
 24. **What were your reasons for accepting the job?** *(Note: source document repeats number 24 here)* *You may check (✓) more than one answer.*
     - [ ] Salaries & benefits

@@ -366,6 +366,23 @@ class SurveyService {
     String userId, {
     String? excludeSurveyId,
   }) async {
+    final ctx = await getLatestSubmittedChedContext(
+      userId,
+      excludeSurveyId: excludeSurveyId,
+    );
+    return ctx?.answers;
+  }
+
+  /// Same as [getLatestSubmittedChedAnswers], plus wave title and submit time
+  /// for first-job history reuse notices.
+  Future<({
+    Map<String, dynamic> answers,
+    String surveyTitle,
+    DateTime? submittedAt,
+  })?> getLatestSubmittedChedContext(
+    String userId, {
+    String? excludeSurveyId,
+  }) async {
     try {
       final list = await getUserSubmittedResponses(userId);
       for (final item in list) {
@@ -375,7 +392,11 @@ class SurveyService {
         }
         final answers = item.response.answers;
         if (answers.keys.any((k) => k.startsWith('ched_'))) {
-          return Map<String, dynamic>.from(answers);
+          return (
+            answers: Map<String, dynamic>.from(answers),
+            surveyTitle: item.surveyTitle,
+            submittedAt: item.response.submittedAt,
+          );
         }
       }
     } catch (_) {}

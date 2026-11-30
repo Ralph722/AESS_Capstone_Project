@@ -10,6 +10,8 @@ import 'package:alumni_system/features/surveys/data/survey_service.dart';
 import 'package:alumni_system/core/services/audit_service.dart';
 import 'package:alumni_system/features/admin/roster/widgets/alumni_directory_ui.dart';
 import 'package:alumni_system/features/admin/roster/widgets/admin_alumni_directory_dialogs.dart';
+import 'package:alumni_system/features/admin/roster/widgets/admin_manage_programs_dialog.dart';
+import 'package:alumni_system/features/admin/roster/data/program_catalog.dart';
 import 'package:alumni_system/features/admin/dashboard/widgets/admin_instant_content.dart';
 import 'package:alumni_system/shared/widgets/admin/admin_buttons.dart';
 import 'package:alumni_system/shared/widgets/admin/admin_compact_header.dart';
@@ -80,9 +82,35 @@ class _AdminAlumniDirectoryScreenState extends State<AdminAlumniDirectoryScreen>
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      try {
+        await ProgramCatalog.instance.ensureLoaded();
+      } catch (_) {
+        // Seed fallback in CourseConstants still works for pickers.
+      }
       if (mounted) _loadMembers();
     });
+  }
+
+  Future<void> _openManagePrograms() async {
+    final changed = await showManageProgramsDialog(context);
+    if (!mounted) return;
+    if (changed) setState(() {});
+  }
+
+  /// Active catalog codes plus any courses still present on the roster.
+  List<String> get _courseFilterOptions {
+    final fromRoster = _allMembers
+        .map((m) => m.course.trim())
+        .where((c) => c.isNotEmpty)
+        .toSet();
+    final ordered = <String>[
+      ...CourseConstants.courses,
+      ...fromRoster.where((c) => !CourseConstants.courses.contains(c)).toList()
+        ..sort(),
+    ];
+    return ordered;
   }
 
   @override
@@ -771,6 +799,12 @@ class _AdminAlumniDirectoryScreenState extends State<AdminAlumniDirectoryScreen>
                 label: Text(_isRefreshing ? 'Refreshing…' : 'Refresh'),
                 style: AdminButtonStyles.outlined(),
               ),
+              OutlinedButton.icon(
+                onPressed: _isLoading ? null : _openManagePrograms,
+                icon: const Icon(Icons.school_outlined, size: 15),
+                label: const Text('Manage programs'),
+                style: AdminButtonStyles.outlined(),
+              ),
               Tooltip(
                 message:
                     'Download CHED GTS PDFs or Individual Information Sheets',
@@ -928,7 +962,7 @@ class _AdminAlumniDirectoryScreenState extends State<AdminAlumniDirectoryScreen>
         width: fieldWidth,
         items: [
           const DropdownMenuItem(value: null, child: Text('All courses')),
-          ...CourseConstants.courses.map(
+          ..._courseFilterOptions.map(
             (c) => DropdownMenuItem(value: c, child: Text(c)),
           ),
         ],

@@ -189,11 +189,8 @@ abstract final class ChedGtsPrefill {
         }
       }
       put('ched_21', empValues['employment.placeOfWork']);
-      final salary = empValues['employment.salaryRange']?.toString();
-      if (salary != null) {
-        final item = ChedGtsBuiltin.byId('ched_31');
-        put('ched_31', _match(salary, item?.options ?? const []));
-      }
+      // Do not map live salary into ched_31: Q31 is initial first-job pay.
+      // Returning alumni get Q31 from prior GTS via first-job history lock.
     }
 
     return out;

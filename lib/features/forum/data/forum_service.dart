@@ -1218,13 +1218,21 @@ class ForumService {
     }
   }
 
+  static final Set<String> _viewedTopicsThisSession = <String>{};
+
+  /// Records a unique alumni view (server: once per user; admins ignored).
+  /// Session set avoids repeat RPCs when reopening the same topic.
   Future<void> incrementViews(String topicId) async {
+    if (topicId.isEmpty || _viewedTopicsThisSession.contains(topicId)) return;
+    _viewedTopicsThisSession.add(topicId);
     try {
       await _supabase.rpc(
         'increment_forum_topic_views',
         params: {'p_topic_id': topicId},
       );
-    } catch (_) {}
+    } catch (_) {
+      _viewedTopicsThisSession.remove(topicId);
+    }
   }
 
   Future<List<ForumTopic>> getAllTopics() async {

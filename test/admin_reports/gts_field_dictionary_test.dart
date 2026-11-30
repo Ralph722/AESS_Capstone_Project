@@ -64,7 +64,7 @@ void main() {
           'ched_22': 'Yes',
           'ched_24a': 'Yes',
         },
-        'Item 22 = No, or item 24 = No': {'ched_16': 'Yes', 'ched_22': 'No'},
+        'Item 22 = No': {'ched_16': 'Yes', 'ched_22': 'No'},
         'Item 32 = Yes': {'ched_16': 'Yes', 'ched_32': 'Yes'},
       };
       for (final f in GtsFieldDictionary.chedFields) {
@@ -84,14 +84,14 @@ void main() {
       }
     });
 
-    test('Q26 also opens when the first job is not related', () {
+    test('Q26 stays closed for first-job holders when related is No', () {
       expect(
         GtsFieldDictionary.isAskedFor('ched_25', const {
           'ched_16': 'Yes',
           'ched_22': 'Yes',
           'ched_24a': 'No',
         }),
-        isTrue,
+        isFalse,
       );
     });
 

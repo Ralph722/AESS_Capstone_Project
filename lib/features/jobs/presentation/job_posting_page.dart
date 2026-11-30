@@ -13,6 +13,7 @@ import 'package:alumni_system/features/jobs/data/job_recommendation.dart';
 import 'package:alumni_system/features/jobs/data/job_service.dart';
 import 'package:alumni_system/features/jobs/models/job_category_constants.dart';
 import 'package:alumni_system/features/jobs/models/job_posting_model.dart';
+import 'package:alumni_system/features/forum/widgets/forum_formatted_text.dart';
 import 'package:alumni_system/features/jobs/widgets/job_cover_photo.dart';
 import 'package:alumni_system/features/jobs/widgets/job_ui.dart';
 import 'package:alumni_system/shared/widgets/user/portal_filters.dart';
@@ -1476,16 +1477,28 @@ class _AlumniJobDetailsState extends State<_AlumniJobDetails> {
                       const SizedBox(height: 22),
                       _sectionTitle('Description'),
                       const SizedBox(height: 8),
-                      Text(
-                        job.description.isEmpty
-                            ? 'No description provided.'
-                            : job.description,
-                        style: PortalTheme.body.copyWith(
-                          height: 1.55,
-                          fontSize: 14,
-                          color: JobUiTheme.textPrimary.withValues(alpha: 0.88),
+                      if (job.description.trim().isEmpty)
+                        Text(
+                          'No description provided.',
+                          style: PortalTheme.body.copyWith(
+                            height: 1.55,
+                            fontSize: 14,
+                            color: JobUiTheme.textPrimary.withValues(
+                              alpha: 0.88,
+                            ),
+                          ),
+                        )
+                      else
+                        ForumFormattedText(
+                          job.description,
+                          style: PortalTheme.body.copyWith(
+                            height: 1.55,
+                            fontSize: 14,
+                            color: JobUiTheme.textPrimary.withValues(
+                              alpha: 0.88,
+                            ),
+                          ),
                         ),
-                      ),
                       if (job.requirements.isNotEmpty) ...[
                         const SizedBox(height: 22),
                         _sectionTitle('Requirements'),

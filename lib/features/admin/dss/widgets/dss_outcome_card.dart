@@ -550,6 +550,20 @@ class _InterventionDialogState extends State<_InterventionDialog> {
                 onChanged: (v) => setState(() => _type = v),
               ),
               const SizedBox(height: 10),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  type == 'Other'
+                      ? 'What is being done (required)'
+                      : 'What is being done',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: AdminDssTheme.textSecondary,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 6),
               TextField(
                 controller: _descriptionCtrl,
                 minLines: 2,
@@ -557,11 +571,11 @@ class _InterventionDialogState extends State<_InterventionDialog> {
                 maxLength: 2000,
                 style: const TextStyle(fontSize: 13),
                 onChanged: (_) => setState(() {}),
-                decoration: _decoration(
-                  type == 'Other'
-                      ? 'What is being done (required)'
-                      : 'What is being done',
-                ).copyWith(alignLabelWithHint: true),
+                decoration: _decoration('What is being done').copyWith(
+                  labelText: null,
+                  floatingLabelBehavior: FloatingLabelBehavior.never,
+                  alignLabelWithHint: true,
+                ),
               ),
               const SizedBox(height: 10),
               TextField(

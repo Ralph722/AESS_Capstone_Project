@@ -1023,7 +1023,7 @@ class _AdminMessagesScreenState extends State<AdminMessagesScreen>
         title: hasFilters ? 'No conversations match' : 'No conversations yet',
         message: hasFilters
             ? 'Try clearing filters or searching a different keyword.'
-            : 'Start a message to a registered alumnus, or wait for incoming replies.',
+            : 'Use New message above to reach a registered alumnus, or wait for incoming replies.',
         primaryAction: hasFilters
             ? AdminStateAction(
                 label: 'Reset filters',
@@ -1033,11 +1033,7 @@ class _AdminMessagesScreenState extends State<AdminMessagesScreen>
                   _applyInboxQuery(const MessageInboxQuery());
                 },
               )
-            : AdminStateAction(
-                label: 'New message',
-                icon: Icons.edit_outlined,
-                onPressed: _openComposePicker,
-              ),
+            : null,
       );
     }
     return ListView.builder(
@@ -1088,12 +1084,7 @@ class _AdminMessagesScreenState extends State<AdminMessagesScreen>
         icon: Icons.forum_outlined,
         title: 'Select a conversation to reply',
         message:
-            'Choose an alumnus from the inbox on the left or start a new message.',
-        primaryAction: AdminStateAction(
-          label: 'New message',
-          icon: Icons.edit_outlined,
-          onPressed: _openComposePicker,
-        ),
+            'Choose an alumnus from the inbox on the left, or use New message above.',
       ),
     );
   }

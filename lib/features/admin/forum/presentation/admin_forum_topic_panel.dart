@@ -71,8 +71,6 @@ class AdminForumTopicPanel extends StatefulWidget {
 
 class _AdminForumTopicPanelState extends State<AdminForumTopicPanel>
     with SingleTickerProviderStateMixin {
-  static const double _replyComposerHeight = 48;
-
   late final ForumService _forumService = widget.service ?? ForumService();
   final _replyController = TextEditingController();
   final _replyFocus = FocusNode();
@@ -1069,8 +1067,7 @@ class _AdminForumTopicPanelState extends State<AdminForumTopicPanel>
                   ),
                   const SizedBox(height: 8),
                 ],
-                SizedBox(
-                  height: _replyComposerHeight,
+                IntrinsicHeight(
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -1083,36 +1080,33 @@ class _AdminForumTopicPanelState extends State<AdminForumTopicPanel>
                             ),
                             border: Border.all(color: AdminColors.border),
                           ),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 14),
-                            child: Center(
-                              child: TextField(
-                                controller: _replyController,
-                                focusNode: _replyFocus,
-                                minLines: 1,
-                                maxLines: 1,
-                                enabled: !_sendingReply,
-                                textInputAction: TextInputAction.send,
-                                onSubmitted: (_) {
-                                  if (!_sendingReply) _sendReply();
-                                },
-                                style: const TextStyle(
-                                  fontSize: 14,
-                                  height: 1.25,
-                                  color: AdminColors.textPrimary,
-                                ),
-                                cursorColor: AdminColors.primary,
-                                decoration: const InputDecoration(
-                                  hintText: 'Reply as community admin…',
-                                  hintStyle: TextStyle(
-                                    color: AdminColors.textMuted,
-                                    fontSize: 14,
-                                    height: 1.25,
-                                  ),
-                                  border: InputBorder.none,
-                                  isDense: true,
-                                  contentPadding: EdgeInsets.zero,
-                                ),
+                          child: TextField(
+                            controller: _replyController,
+                            focusNode: _replyFocus,
+                            minLines: 1,
+                            maxLines: 5,
+                            enabled: !_sendingReply,
+                            textInputAction: TextInputAction.newline,
+                            keyboardType: TextInputType.multiline,
+                            textCapitalization: TextCapitalization.sentences,
+                            style: const TextStyle(
+                              fontSize: 14,
+                              height: 1.35,
+                              color: AdminColors.textPrimary,
+                            ),
+                            cursorColor: AdminColors.primary,
+                            decoration: const InputDecoration(
+                              hintText: 'Reply as community admin…',
+                              hintStyle: TextStyle(
+                                color: AdminColors.textMuted,
+                                fontSize: 14,
+                                height: 1.35,
+                              ),
+                              border: InputBorder.none,
+                              isDense: true,
+                              contentPadding: EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 12,
                               ),
                             ),
                           ),

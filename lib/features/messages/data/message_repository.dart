@@ -234,6 +234,49 @@ class MessageRepository {
     return result;
   }
 
+  /// Auth UIDs that should be soft-hidden from the admin inbox list
+  /// (removed/anonymized accounts or deactivated roster members).
+  Future<Set<String>> fetchSoftHiddenPeerIds(Iterable<String> userIds) async {
+    final ids = userIds.where((id) => id.isNotEmpty).toSet().toList();
+    if (ids.isEmpty) return {};
+    final idSet = ids.toSet();
+    final hidden = <String>{};
+    try {
+      final anonRows = await _supabase
+          .from('users')
+          .select('id')
+          .inFilter('id', ids)
+          .not('anonymized_at', 'is', null);
+      for (final row in anonRows) {
+        final id = row['id']?.toString();
+        if (id != null && id.isNotEmpty) hidden.add(id);
+      }
+    } catch (_) {}
+    try {
+      final byAuth = await _supabase
+          .from('alumni_members')
+          .select('auth_uid')
+          .eq('is_deactivated', true)
+          .inFilter('auth_uid', ids);
+      for (final row in byAuth) {
+        final authUid = row['auth_uid']?.toString();
+        if (authUid != null && idSet.contains(authUid)) hidden.add(authUid);
+      }
+    } catch (_) {}
+    try {
+      final byFormer = await _supabase
+          .from('alumni_members')
+          .select('former_auth_uid')
+          .eq('is_deactivated', true)
+          .inFilter('former_auth_uid', ids);
+      for (final row in byFormer) {
+        final former = row['former_auth_uid']?.toString();
+        if (former != null && idSet.contains(former)) hidden.add(former);
+      }
+    } catch (_) {}
+    return hidden;
+  }
+
   @Deprecated('Use fetchUserProfiles')
   Future<Map<String, ({String? displayName, String? email})>>
       fetchUserDisplayInfo(Iterable<String> userIds) async {

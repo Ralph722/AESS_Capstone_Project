@@ -716,10 +716,14 @@ class _RosterEntryDialogState extends State<RosterEntryDialog> {
     final existing = widget.existing;
     _name = TextEditingController(text: existing?.fullName ?? '');
     _studentId = TextEditingController(text: existing?.studentId ?? '');
-    final course = existing == null
-        ? CourseConstants.courses.first
-        : CourseConstants.normalize(existing.course);
-    _course = CourseConstants.courses.contains(course) ? course : null;
+    if (existing == null) {
+      _course = CourseConstants.courses.isEmpty
+          ? null
+          : CourseConstants.courses.first;
+    } else {
+      final course = CourseConstants.normalize(existing.course);
+      _course = (course == null || course.isEmpty) ? null : course;
+    }
   }
 
   @override
@@ -739,10 +743,29 @@ class _RosterEntryDialogState extends State<RosterEntryDialog> {
       ? 'Enter the ID number.'
       : null;
 
-  String? _validateCourse(String? value) =>
-      value == null || !CourseConstants.isValid(value)
-      ? 'Select a course.'
-      : null;
+  String? _validateCourse(String? value) {
+    if (value == null || value.isEmpty) return 'Select a course.';
+    if (CourseConstants.isValid(value)) return null;
+    // Keep an existing inactive assignment when editing.
+    if (_isEdit &&
+        CourseConstants.allKnownCodes.contains(value) &&
+        (widget.existing?.course == value ||
+            CourseConstants.normalize(widget.existing?.course) == value)) {
+      return null;
+    }
+    return 'Select a course.';
+  }
+
+  List<String> get _coursePickerOptions {
+    final active = CourseConstants.courses;
+    final current = _course;
+    if (current != null &&
+        current.isNotEmpty &&
+        !active.contains(current)) {
+      return [current, ...active];
+    }
+    return active;
+  }
 
   Future<void> _submit() async {
     if (_saving) return;
@@ -882,12 +905,16 @@ class _RosterEntryDialogState extends State<RosterEntryDialog> {
             ),
             const SizedBox(height: 12),
             DropdownButtonFormField<String>(
-              initialValue: _course,
+              initialValue: _coursePickerOptions.contains(_course)
+                  ? _course
+                  : null,
               decoration: _decoration('Course', Icons.school_outlined),
-              items: CourseConstants.courses
+              items: _coursePickerOptions
                   .map((c) => DropdownMenuItem(value: c, child: Text(c)))
                   .toList(),
-              onChanged: _saving ? null : (v) => setState(() => _course = v),
+              onChanged: _saving || _coursePickerOptions.isEmpty
+                  ? null
+                  : (v) => setState(() => _course = v),
               validator: _validateCourse,
             ),
             const SizedBox(height: 12),

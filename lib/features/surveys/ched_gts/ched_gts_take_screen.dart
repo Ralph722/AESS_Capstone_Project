@@ -7,6 +7,7 @@ import 'package:alumni_system/features/contact_verification/data/contact_verific
 import 'package:alumni_system/features/contact_verification/presentation/contact_password_dialog.dart';
 import 'package:alumni_system/shared/widgets/user/portal_action_dialog.dart';
 import 'package:alumni_system/features/surveys/ched_gts/ched_gts_contacts.dart';
+import 'package:alumni_system/features/surveys/ched_gts/ched_gts_first_job_history.dart';
 import 'package:alumni_system/features/surveys/ched_gts/ched_gts_wizard.dart';
 import 'package:alumni_system/features/surveys/data/survey_service.dart';
 import 'package:alumni_system/shared/widgets/user/portal_states.dart';
@@ -23,6 +24,7 @@ class ChedGtsTakeScreen extends StatefulWidget {
     required this.surveyId,
     required this.initialAnswers,
     this.prefilledAnswers = const {},
+    this.firstJobHistory,
     this.closeAt,
     this.aiHelpEnabled = true,
     this.contactOriginals,
@@ -33,6 +35,9 @@ class ChedGtsTakeScreen extends StatefulWidget {
 
   /// See [ChedGtsForm.prefilledAnswers].
   final Map<String, dynamic> prefilledAnswers;
+
+  /// Prior-wave first-job answers for Q22 reuse.
+  final ChedGtsFirstJobHistory? firstJobHistory;
   final DateTime? closeAt;
 
   /// Shows "Help me answer" on Q19/Q20 (admin switch per survey).
@@ -46,6 +51,7 @@ class ChedGtsTakeScreen extends StatefulWidget {
     required String surveyId,
     required Map<String, dynamic> initialAnswers,
     Map<String, dynamic> prefilledAnswers = const {},
+    ChedGtsFirstJobHistory? firstJobHistory,
     DateTime? closeAt,
     bool aiHelpEnabled = true,
     ChedGtsContactOriginals? contactOriginals,
@@ -57,6 +63,7 @@ class ChedGtsTakeScreen extends StatefulWidget {
               surveyId: surveyId,
               initialAnswers: initialAnswers,
               prefilledAnswers: prefilledAnswers,
+              firstJobHistory: firstJobHistory,
               closeAt: closeAt,
               aiHelpEnabled: aiHelpEnabled,
               contactOriginals: contactOriginals,
@@ -309,6 +316,7 @@ class _ChedGtsTakeScreenState extends State<ChedGtsTakeScreen> {
     return ChedGtsWizard(
       answers: _answers,
       prefilledAnswers: widget.prefilledAnswers,
+      firstJobHistory: widget.firstJobHistory,
       saving: _saving,
       helpSurveyId: widget.aiHelpEnabled ? widget.surveyId : null,
       onChanged: (a) => setState(() {

@@ -18,7 +18,12 @@ Map<String, dynamic> _complete(Map<String, dynamic> base) {
           item.options.isEmpty ? 'Sample' : item.options.first,
         ChedGtsFieldType.multi => [item.options.first],
         ChedGtsFieldType.matrix => {
-          item.matrixRows.first: {item.matrixColumns.first: true},
+          item.matrixRows.first: {
+            if (item.id == 'ched_30')
+              for (final c in item.matrixColumns) c: true
+            else
+              item.matrixColumns.first: true,
+          },
         },
         ChedGtsFieldType.tableRows => [
           {item.tableColumns.first: 'Sample'},

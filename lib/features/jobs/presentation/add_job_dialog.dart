@@ -1,21 +1,23 @@
-import 'dart:typed_data';
-
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:alumni_system/core/constants/course_constants.dart';
 import 'package:alumni_system/core/services/app_session.dart';
 import 'package:alumni_system/core/utils/app_image.dart';
 import 'package:alumni_system/core/utils/local_id.dart';
+import 'package:alumni_system/features/admin/roster/widgets/alumni_directory_ui.dart';
+import 'package:alumni_system/features/forum/widgets/forum_format_toolbar.dart';
+import 'package:alumni_system/features/forum/widgets/forum_rich_text_controller.dart';
 import 'package:alumni_system/features/jobs/data/job_service.dart';
 import 'package:alumni_system/features/jobs/models/job_category_constants.dart';
 import 'package:alumni_system/features/jobs/models/job_posting_model.dart';
 import 'package:alumni_system/features/messages/data/image_storage_service.dart';
 import 'package:alumni_system/shared/widgets/admin/admin_buttons.dart';
 import 'package:alumni_system/shared/widgets/admin/admin_density.dart';
+import 'package:alumni_system/shared/widgets/admin/admin_dialogs.dart';
 import 'package:alumni_system/shared/widgets/admin/admin_form_layout.dart';
 import 'package:alumni_system/shared/widgets/admin/admin_theme.dart';
-import 'package:alumni_system/shared/widgets/user/portal_menu.dart';
 
 class AddJobDialog extends StatefulWidget {
   final JobPosting? job;
@@ -25,12 +27,16 @@ class AddJobDialog extends StatefulWidget {
   /// Optional override for widget tests.
   final JobService? service;
 
+  /// Optional date picker override for widget tests.
+  final Future<DateTime?> Function()? deadlinePicker;
+
   const AddJobDialog({
     super.key,
     this.job,
     this.onJobAdded,
     this.onJobUpdated,
     this.service,
+    this.deadlinePicker,
   });
 
   @override
@@ -43,7 +49,8 @@ class _AddJobDialogState extends State<AddJobDialog> {
   final _jobTitleController = TextEditingController();
   final _locationController = TextEditingController();
   final _salaryRangeController = TextEditingController();
-  final _descriptionController = TextEditingController();
+  late final ForumRichTextController _descriptionController;
+  final _descriptionFocus = FocusNode();
   final _requirementsController = TextEditingController();
   final _benefitsController = TextEditingController();
   final _contactEmailController = TextEditingController();
@@ -57,7 +64,7 @@ class _AddJobDialogState extends State<AddJobDialog> {
   String _selectedExperienceLevel = 'Mid-level';
   String _selectedCategory = JobCategoryConstants.others;
   bool _isRemote = false;
-  DateTime _applicationDeadline = DateTime.now().add(const Duration(days: 30));
+  DateTime? _applicationDeadline;
   String _companyLogoUrl = '';
   Uint8List? _pendingLogoBytes;
   String _coverUrl = '';
@@ -67,11 +74,14 @@ class _AddJobDialogState extends State<AddJobDialog> {
   bool _saving = false;
 
   bool get _isEditing => widget.job != null;
+  bool get _isDraftEdit =>
+      !_isEditing || (widget.job?.status ?? 'draft') == 'draft';
 
   @override
   void initState() {
     super.initState();
-    _deadlineController = TextEditingController(text: _formatDeadline());
+    _descriptionController = ForumRichTextController();
+    _deadlineController = TextEditingController();
     if (widget.job != null) _populateForm(widget.job!);
   }
 
@@ -82,6 +92,7 @@ class _AddJobDialogState extends State<AddJobDialog> {
     _locationController.dispose();
     _salaryRangeController.dispose();
     _descriptionController.dispose();
+    _descriptionFocus.dispose();
     _requirementsController.dispose();
     _benefitsController.dispose();
     _contactEmailController.dispose();
@@ -90,15 +101,16 @@ class _AddJobDialogState extends State<AddJobDialog> {
     super.dispose();
   }
 
-  String _formatDeadline() =>
-      '${_applicationDeadline.day}/${_applicationDeadline.month}/${_applicationDeadline.year}';
+  String _formatDeadline(DateTime deadline) =>
+      DirectoryDateTimePickers.formatDate(deadline);
 
   void _populateForm(JobPosting job) {
     _companyNameController.text = job.companyName;
     _jobTitleController.text = job.jobTitle;
     _locationController.text = job.location;
-    _salaryRangeController.text = job.salaryRange;
-    _descriptionController.text = job.description;
+    _salaryRangeController.text =
+        _SalaryThousandsFormatter.format(job.salaryRange);
+    _descriptionController.loadMarkdown(job.description);
     _requirementsController.text = job.requirements.join('\n');
     _benefitsController.text = job.benefits.join('\n');
     _contactEmailController.text = job.contactEmail;
@@ -110,7 +122,7 @@ class _AddJobDialogState extends State<AddJobDialog> {
     _selectedCategory = JobCategoryConstants.normalize(job.category);
     _isRemote = job.isRemote;
     _applicationDeadline = job.applicationDeadline;
-    _deadlineController.text = _formatDeadline();
+    _deadlineController.text = _formatDeadline(job.applicationDeadline);
     _companyLogoUrl = job.companyLogo;
     _coverUrl = job.coverImage;
     _targetPrograms
@@ -194,18 +206,30 @@ class _AddJobDialogState extends State<AddJobDialog> {
   bool get _hasCover => _pendingCoverBytes != null || _coverUrl.isNotEmpty;
 
   Future<void> _pickDeadline() async {
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: _applicationDeadline.isBefore(DateTime.now())
-          ? DateTime.now()
-          : _applicationDeadline,
-      firstDate: DateTime.now(),
-      lastDate: DateTime(2100),
-    );
-    if (picked == null || !mounted) return;
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final initial = _applicationDeadline == null ||
+            _applicationDeadline!.isBefore(today)
+        ? today
+        : _applicationDeadline!;
+    final DateTime? picked;
+    if (widget.deadlinePicker != null) {
+      picked = await widget.deadlinePicker!();
+    } else {
+      picked = await DirectoryDateTimePickers.pickDate(
+        context,
+        initialDate: initial,
+        firstDate: today,
+        lastDate: DateTime(today.year + 5),
+        helpText: 'Application deadline',
+      );
+    }
+    if (picked == null) return;
+    if (!mounted) return;
+    final deadline = picked;
     setState(() {
-      _applicationDeadline = picked;
-      _deadlineController.text = _formatDeadline();
+      _applicationDeadline = deadline;
+      _deadlineController.text = _formatDeadline(deadline);
     });
   }
 
@@ -243,12 +267,40 @@ class _AddJobDialogState extends State<AddJobDialog> {
     return technical ? fallback : text;
   }
 
-  Future<void> _submit() async {
+  Future<void> _save({required bool publish}) async {
     if (!_formKey.currentState!.validate() || _saving) return;
+    if (_applicationDeadline == null) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text('Application deadline is required'),
+            backgroundColor: AdminColors.danger,
+          ),
+        );
+      return;
+    }
+    if (_descriptionController.markdown.trim().isEmpty) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text('Description is required'),
+            backgroundColor: AdminColors.danger,
+          ),
+        );
+      return;
+    }
     setState(() => _saving = true);
 
     final jobId = widget.job?.id ?? LocalId.generate();
     var logoUrl = _companyLogoUrl;
+
+    // Create/draft: Publish → active, Save draft → draft.
+    // Editing a live job: Save keeps status; Publish forces active.
+    final resolvedStatus = (_isEditing && !_isDraftEdit)
+        ? (publish ? 'active' : (widget.job?.status ?? 'active'))
+        : (publish ? 'active' : 'draft');
 
     try {
       if (_pendingLogoBytes != null) {
@@ -277,7 +329,7 @@ class _AddJobDialogState extends State<AddJobDialog> {
         jobType: _selectedJobType,
         location: _locationController.text.trim(),
         salaryRange: _salaryRangeController.text.trim(),
-        description: _descriptionController.text.trim(),
+        description: _descriptionController.markdown.trim(),
         requirements: _requirementsController.text
             .split('\n')
             .map((e) => e.trim())
@@ -289,16 +341,16 @@ class _AddJobDialogState extends State<AddJobDialog> {
             .where((e) => e.isNotEmpty)
             .toList(),
         postedDate: widget.job?.postedDate ?? DateTime.now(),
-        applicationDeadline: _applicationDeadline,
+        applicationDeadline: _applicationDeadline!,
         contactEmail: _contactEmailController.text.trim(),
         applicationMethod: 'email',
-        isActive: (widget.job?.status ?? 'draft') == 'active',
+        isActive: resolvedStatus == 'active',
         views: widget.job?.views ?? 0,
         applications: widget.job?.applications ?? 0,
         adminId: AppSession.userId ?? 'admin',
         isRemote: _isRemote,
         experienceLevel: _selectedExperienceLevel,
-        status: widget.job?.status ?? 'draft',
+        status: resolvedStatus,
         category: _selectedCategory,
         targetPrograms: _targetPrograms.toList()..sort(),
         applicationUrl: _applicationUrlController.text.trim(),
@@ -318,17 +370,14 @@ class _AddJobDialogState extends State<AddJobDialog> {
       if (!mounted) return;
       final messenger = ScaffoldMessenger.of(context);
       Navigator.pop(context, true);
+      final message = publish
+          ? (_isEditing ? 'Job published' : 'Job published')
+          : (_isEditing && !_isDraftEdit
+              ? 'Job updated'
+              : 'Job saved as draft');
       messenger
         ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            content: Text(
-              _isEditing
-                  ? 'Job updated'
-                  : 'Job saved as draft — use Post when ready',
-            ),
-          ),
-        );
+        ..showSnackBar(SnackBar(content: Text(message)));
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context)
@@ -346,6 +395,22 @@ class _AddJobDialogState extends State<AddJobDialog> {
     }
   }
 
+  InputDecoration _fieldDecoration({
+    required String label,
+    String? hint,
+    bool alignLabelWithHint = false,
+    Widget? suffixIcon,
+  }) {
+    return DirectoryFilterField.decoration(
+      label: label,
+      fillColor: Colors.white,
+    ).copyWith(
+      hintText: hint,
+      alignLabelWithHint: alignLabelWithHint,
+      suffixIcon: suffixIcon,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Form(
@@ -353,9 +418,25 @@ class _AddJobDialogState extends State<AddJobDialog> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 14, 12, 8),
+            child: AdminModalHeader(
+              title: _isEditing ? 'Edit job' : 'New job',
+              subtitle: _isEditing
+                  ? (_isDraftEdit
+                      ? 'Save as draft or publish when ready'
+                      : 'Update posting details and targeting')
+                  : 'Save as draft or publish when ready',
+              icon: _isEditing
+                  ? Icons.edit_outlined
+                  : Icons.work_outline_rounded,
+              onClose: _saving ? null : () => Navigator.pop(context, false),
+            ),
+          ),
+          const Divider(height: 1, color: AdminColors.border),
           Expanded(
             child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
+              padding: const EdgeInsets.all(AdminDensity.formSectionPadding),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -366,11 +447,7 @@ class _AddJobDialogState extends State<AddJobDialog> {
                       children: [
                         TextFormField(
                           controller: _jobTitleController,
-                          decoration: const InputDecoration(
-                            labelText: 'Job title *',
-                            border: OutlineInputBorder(),
-                            isDense: true,
-                          ),
+                          decoration: _fieldDecoration(label: 'Job title *'),
                           validator: (v) => (v == null || v.trim().isEmpty)
                               ? 'Required'
                               : null,
@@ -381,17 +458,23 @@ class _AddJobDialogState extends State<AddJobDialog> {
                             DropdownButtonFormField<String>(
                               // ignore: deprecated_member_use
                               value: _selectedCategory,
-                              borderRadius: PortalMenu.dropdownRadius,
-                              decoration: const InputDecoration(
-                                labelText: 'Category',
-                                border: OutlineInputBorder(),
-                                isDense: true,
+                              isExpanded: true,
+                              borderRadius: BorderRadius.circular(
+                                AdminDirectoryTheme.radiusSm,
+                              ),
+                              dropdownColor: Colors.white,
+                              decoration: DirectoryFilterField.decoration(
+                                label: 'Category',
+                                fillColor: Colors.white,
                               ),
                               items: JobCategoryConstants.all
                                   .map(
                                     (c) => DropdownMenuItem(
                                       value: c,
-                                      child: Text(c),
+                                      child: Text(
+                                        c,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
                                     ),
                                   )
                                   .toList(),
@@ -403,17 +486,23 @@ class _AddJobDialogState extends State<AddJobDialog> {
                             DropdownButtonFormField<String>(
                               // ignore: deprecated_member_use
                               value: _selectedJobType,
-                              borderRadius: PortalMenu.dropdownRadius,
-                              decoration: const InputDecoration(
-                                labelText: 'Job type',
-                                border: OutlineInputBorder(),
-                                isDense: true,
+                              isExpanded: true,
+                              borderRadius: BorderRadius.circular(
+                                AdminDirectoryTheme.radiusSm,
+                              ),
+                              dropdownColor: Colors.white,
+                              decoration: DirectoryFilterField.decoration(
+                                label: 'Job type',
+                                fillColor: Colors.white,
                               ),
                               items: JobCategoryConstants.jobTypes
                                   .map(
                                     (t) => DropdownMenuItem(
                                       value: t,
-                                      child: Text(t),
+                                      child: Text(
+                                        t,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
                                     ),
                                   )
                                   .toList(),
@@ -429,17 +518,23 @@ class _AddJobDialogState extends State<AddJobDialog> {
                             DropdownButtonFormField<String>(
                               // ignore: deprecated_member_use
                               value: _selectedExperienceLevel,
-                              borderRadius: PortalMenu.dropdownRadius,
-                              decoration: const InputDecoration(
-                                labelText: 'Experience',
-                                border: OutlineInputBorder(),
-                                isDense: true,
+                              isExpanded: true,
+                              borderRadius: BorderRadius.circular(
+                                AdminDirectoryTheme.radiusSm,
+                              ),
+                              dropdownColor: Colors.white,
+                              decoration: DirectoryFilterField.decoration(
+                                label: 'Experience',
+                                fillColor: Colors.white,
                               ),
                               items: JobCategoryConstants.experienceLevels
                                   .map(
                                     (t) => DropdownMenuItem(
                                       value: t,
-                                      child: Text(t),
+                                      child: Text(
+                                        t,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
                                     ),
                                   )
                                   .toList(),
@@ -461,6 +556,7 @@ class _AddJobDialogState extends State<AddJobDialog> {
                       ],
                     ),
                   ),
+                  const SizedBox(height: 12),
                   AdminFormSection(
                     title: 'Company',
                     subtitle: 'Employer identity, logo and cover photo',
@@ -469,11 +565,8 @@ class _AddJobDialogState extends State<AddJobDialog> {
                       children: [
                         TextFormField(
                           controller: _companyNameController,
-                          decoration: const InputDecoration(
-                            labelText: 'Company name *',
-                            border: OutlineInputBorder(),
-                            isDense: true,
-                          ),
+                          decoration:
+                              _fieldDecoration(label: 'Company name *'),
                           validator: (v) => (v == null || v.trim().isEmpty)
                               ? 'Required'
                               : null,
@@ -490,6 +583,7 @@ class _AddJobDialogState extends State<AddJobDialog> {
                                 children: [
                                   OutlinedButton.icon(
                                     onPressed: _saving ? null : _pickLogo,
+                                    style: AdminButtonStyles.outlined(),
                                     icon: const Icon(
                                       Icons.upload_outlined,
                                       size: 18,
@@ -537,6 +631,7 @@ class _AddJobDialogState extends State<AddJobDialog> {
                           children: [
                             OutlinedButton.icon(
                               onPressed: _saving ? null : _pickCover,
+                              style: AdminButtonStyles.outlined(),
                               icon: const Icon(Icons.image_outlined, size: 18),
                               label: Text(
                                 _hasCover
@@ -560,6 +655,7 @@ class _AddJobDialogState extends State<AddJobDialog> {
                       ],
                     ),
                   ),
+                  const SizedBox(height: 12),
                   AdminFormSection(
                     title: 'Job details',
                     subtitle: 'Location, pay, deadline, and role summary',
@@ -569,22 +665,21 @@ class _AddJobDialogState extends State<AddJobDialog> {
                           children: [
                             TextFormField(
                               controller: _locationController,
-                              decoration: const InputDecoration(
-                                labelText: 'Location *',
-                                border: OutlineInputBorder(),
-                                isDense: true,
-                              ),
+                              decoration:
+                                  _fieldDecoration(label: 'Location *'),
                               validator: (v) => (v == null || v.trim().isEmpty)
                                   ? 'Required'
                                   : null,
                             ),
                             TextFormField(
                               controller: _salaryRangeController,
-                              decoration: const InputDecoration(
-                                labelText: 'Salary range *',
-                                hintText: 'e.g., ₱50,000 - ₱80,000',
-                                border: OutlineInputBorder(),
-                                isDense: true,
+                              keyboardType: TextInputType.text,
+                              inputFormatters: const [
+                                _SalaryThousandsFormatter(),
+                              ],
+                              decoration: _fieldDecoration(
+                                label: 'Salary range *',
+                                hint: 'e.g., 50,000 - 80,000',
                               ),
                               validator: (v) => (v == null || v.trim().isEmpty)
                                   ? 'Required'
@@ -596,57 +691,115 @@ class _AddJobDialogState extends State<AddJobDialog> {
                         TextFormField(
                           controller: _deadlineController,
                           readOnly: true,
-                          onTap: _pickDeadline,
-                          decoration: const InputDecoration(
-                            labelText: 'Application deadline *',
-                            border: OutlineInputBorder(),
-                            isDense: true,
-                            suffixIcon: Icon(Icons.calendar_today, size: 18),
+                          onTap: _saving ? null : _pickDeadline,
+                          mouseCursor: SystemMouseCursors.click,
+                          decoration: _fieldDecoration(
+                            label: 'Application deadline *',
+                            hint: 'Select deadline',
+                            suffixIcon: IconButton(
+                              tooltip: 'Pick deadline',
+                              onPressed: _saving ? null : _pickDeadline,
+                              icon: const Icon(
+                                Icons.calendar_month_rounded,
+                                size: 20,
+                              ),
+                            ),
                           ),
-                          validator: (_) => null,
-                        ),
-                        const SizedBox(height: AdminDensity.space2),
-                        TextFormField(
-                          controller: _descriptionController,
-                          maxLines: 4,
-                          decoration: const InputDecoration(
-                            labelText: 'Description *',
-                            border: OutlineInputBorder(),
-                            alignLabelWithHint: true,
-                          ),
-                          validator: (v) => (v == null || v.trim().isEmpty)
+                          validator: (_) => _applicationDeadline == null
                               ? 'Required'
                               : null,
+                        ),
+                        const SizedBox(height: AdminDensity.space2),
+                        const Align(
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            'Description *',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: AdminColors.textSecondary,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        ForumFormatToolbar(
+                          controller: _descriptionController,
+                          focusNode: _descriptionFocus,
+                          enabled: !_saving,
+                          fullWidth: true,
+                          adminStyle: true,
+                          borderRadius: AdminDirectoryTheme.radiusSm,
+                        ),
+                        const SizedBox(height: 8),
+                        CallbackShortcuts(
+                          bindings: {
+                            for (final ctrl in [true, false]) ...{
+                              SingleActivator(
+                                LogicalKeyboardKey.keyB,
+                                control: ctrl,
+                                meta: !ctrl,
+                              ): () => _descriptionController
+                                  .toggle(ForumInline.bold),
+                              SingleActivator(
+                                LogicalKeyboardKey.keyI,
+                                control: ctrl,
+                                meta: !ctrl,
+                              ): () => _descriptionController
+                                  .toggle(ForumInline.italic),
+                            },
+                          },
+                          child: TextFormField(
+                            controller: _descriptionController,
+                            focusNode: _descriptionFocus,
+                            minLines: 4,
+                            maxLines: 10,
+                            decoration: _fieldDecoration(
+                              label: 'Description',
+                              hint:
+                                  'Describe the role. Use the toolbar for '
+                                  'formatting; links stay clickable.',
+                              alignLabelWithHint: true,
+                            ).copyWith(
+                              labelText: null,
+                              floatingLabelBehavior:
+                                  FloatingLabelBehavior.never,
+                            ),
+                            validator: (v) =>
+                                _descriptionController.markdown.trim().isEmpty
+                                ? 'Required'
+                                : null,
+                          ),
                         ),
                       ],
                     ),
                   ),
+                  const SizedBox(height: 12),
                   AdminFormSection(
                     title: 'Requirements',
                     subtitle: 'One requirement per line',
                     child: TextFormField(
                       controller: _requirementsController,
                       maxLines: 3,
-                      decoration: const InputDecoration(
-                        labelText: 'One requirement per line',
-                        border: OutlineInputBorder(),
+                      decoration: _fieldDecoration(
+                        label: 'One requirement per line',
                         alignLabelWithHint: true,
                       ),
                     ),
                   ),
+                  const SizedBox(height: 12),
                   AdminFormSection(
                     title: 'Benefits',
                     subtitle: 'One benefit per line',
                     child: TextFormField(
                       controller: _benefitsController,
                       maxLines: 3,
-                      decoration: const InputDecoration(
-                        labelText: 'One benefit per line',
-                        border: OutlineInputBorder(),
+                      decoration: _fieldDecoration(
+                        label: 'One benefit per line',
                         alignLabelWithHint: true,
                       ),
                     ),
                   ),
+                  const SizedBox(height: 12),
                   AdminFormSection(
                     title: 'Application',
                     subtitle: 'How alumni reach the employer',
@@ -654,27 +807,23 @@ class _AddJobDialogState extends State<AddJobDialog> {
                       children: [
                         TextFormField(
                           controller: _contactEmailController,
-                          decoration: const InputDecoration(
-                            labelText: 'Contact email *',
-                            border: OutlineInputBorder(),
-                            isDense: true,
-                          ),
+                          decoration:
+                              _fieldDecoration(label: 'Contact email *'),
                           validator: _validateEmail,
                         ),
                         const SizedBox(height: AdminDensity.space2),
                         TextFormField(
                           controller: _applicationUrlController,
-                          decoration: const InputDecoration(
-                            labelText: 'External apply URL (optional)',
-                            hintText: 'https://…',
-                            border: OutlineInputBorder(),
-                            isDense: true,
+                          decoration: _fieldDecoration(
+                            label: 'External apply URL (optional)',
+                            hint: 'https://…',
                           ),
                           validator: _validateUrl,
                         ),
                       ],
                     ),
                   ),
+                  const SizedBox(height: 12),
                   AdminFormSection(
                     title: 'Recommended for (programs)',
                     subtitle: 'Optional targeting for career recommendations',
@@ -702,26 +851,54 @@ class _AddJobDialogState extends State<AddJobDialog> {
             ),
           ),
           AdminFormActionsBar(
-            actions: [
+            leading: [
               OutlinedButton(
-                onPressed: _saving ? null : () => Navigator.pop(context),
+                onPressed:
+                    _saving ? null : () => Navigator.pop(context, false),
                 style: AdminButtonStyles.outlined(),
                 child: const Text('Cancel'),
               ),
-              FilledButton(
-                onPressed: _saving ? null : _submit,
-                style: AdminButtonStyles.filled(),
-                child: _saving
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Colors.white,
-                        ),
-                      )
-                    : Text(_isEditing ? 'Update job' : 'Save draft'),
-              ),
+            ],
+            actions: [
+              if (_isDraftEdit)
+                OutlinedButton.icon(
+                  onPressed: _saving ? null : () => _save(publish: false),
+                  icon: const Icon(Icons.edit_note_outlined, size: 18),
+                  label: const Text('Save draft'),
+                  style: AdminButtonStyles.outlined(),
+                ),
+              if (!_isDraftEdit)
+                FilledButton.icon(
+                  onPressed: _saving ? null : () => _save(publish: false),
+                  icon: _saving
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Icon(Icons.save_outlined, size: 18),
+                  label: const Text('Save changes'),
+                  style: AdminButtonStyles.filled(),
+                ),
+              if (_isDraftEdit)
+                FilledButton.icon(
+                  onPressed: _saving ? null : () => _save(publish: true),
+                  icon: _saving
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Icon(Icons.publish_outlined, size: 18),
+                  label: const Text('Publish'),
+                  style: AdminButtonStyles.filled(),
+                ),
             ],
           ),
         ],
@@ -761,7 +938,8 @@ class _AddJobDialogState extends State<AddJobDialog> {
         child: Container(
           decoration: BoxDecoration(
             color: AdminColors.surface,
-            borderRadius: BorderRadius.circular(10),
+            borderRadius:
+                BorderRadius.circular(AdminDirectoryTheme.radiusSm),
             border: Border.all(color: AdminColors.border),
           ),
           clipBehavior: Clip.antiAlias,
@@ -785,11 +963,92 @@ class _AddJobDialogState extends State<AddJobDialog> {
       height: 64,
       decoration: BoxDecoration(
         color: AdminColors.surface,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(AdminDirectoryTheme.radiusSm),
         border: Border.all(color: AdminColors.border),
       ),
       clipBehavior: Clip.antiAlias,
       child: child,
+    );
+  }
+}
+
+/// Inserts thousand separators into each digit run while typing salary ranges.
+///
+/// Keeps currency symbols, dashes, and spaces so values like `50000-80000`
+/// become `50,000-80,000` as the admin types.
+class _SalaryThousandsFormatter extends TextInputFormatter {
+  const _SalaryThousandsFormatter();
+
+  static String format(String input) {
+    final buffer = StringBuffer();
+    final digits = StringBuffer();
+
+    void flushDigits() {
+      if (digits.isEmpty) return;
+      buffer.write(_withCommas(digits.toString()));
+      digits.clear();
+    }
+
+    for (var i = 0; i < input.length; i++) {
+      final ch = input[i];
+      if (ch.compareTo('0') >= 0 && ch.compareTo('9') <= 0) {
+        digits.write(ch);
+      } else if (ch == ',') {
+        // Drop existing commas; they are re-inserted by [_withCommas].
+      } else {
+        flushDigits();
+        buffer.write(ch);
+      }
+    }
+    flushDigits();
+    return buffer.toString();
+  }
+
+  static String _withCommas(String digits) {
+    if (digits.length <= 3) return digits;
+    final start = digits.length % 3;
+    final parts = <String>[
+      if (start > 0) digits.substring(0, start),
+      for (var i = start; i < digits.length; i += 3)
+        digits.substring(i, i + 3),
+    ];
+    return parts.join(',');
+  }
+
+  static int _significantCount(String text, int offset) {
+    final end = offset.clamp(0, text.length);
+    var count = 0;
+    for (var i = 0; i < end; i++) {
+      if (text[i] != ',') count++;
+    }
+    return count;
+  }
+
+  static int _offsetForSignificantCount(String text, int target) {
+    if (target <= 0) return 0;
+    var count = 0;
+    for (var i = 0; i < text.length; i++) {
+      if (text[i] != ',') count++;
+      if (count >= target) return i + 1;
+    }
+    return text.length;
+  }
+
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    final formatted = format(newValue.text);
+    if (formatted == newValue.text) return newValue;
+    final significant = _significantCount(
+      newValue.text,
+      newValue.selection.end,
+    );
+    final offset = _offsetForSignificantCount(formatted, significant);
+    return TextEditingValue(
+      text: formatted,
+      selection: TextSelection.collapsed(offset: offset),
     );
   }
 }

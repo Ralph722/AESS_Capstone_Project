@@ -7,6 +7,7 @@ import 'package:alumni_system/features/auth/presentation/auth_shell.dart';
 import 'package:alumni_system/features/onboarding/presentation/alumni_home_gate.dart';
 import 'package:alumni_system/features/auth/data/alumni_eligibility_service.dart';
 import 'package:alumni_system/features/admin/roster/data/alumni_member_service.dart';
+import 'package:alumni_system/features/admin/roster/data/program_catalog.dart';
 import 'package:alumni_system/features/auth/data/auth_service.dart';
 import 'package:alumni_system/features/auth/data/email_code_policy.dart';
 import 'package:alumni_system/features/auth/data/password_policy.dart';
@@ -30,11 +31,13 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final _otpController = TextEditingController();
   final _formKey = GlobalKey<FormState>();
 
-  String _selectedCourse = CourseConstants.courses.first;
+  String? _selectedCourse =
+      CourseConstants.courses.isEmpty ? null : CourseConstants.courses.first;
 
   bool _isLoading = false;
   bool _otpSent = false;
   bool _eligibilityVerified = false;
+  bool _coursesLoading = true;
   String? _eligibilityErrorMessage;
   String? _eligibilityErrorCode;
   String? _rosterMemberId;
@@ -59,6 +62,30 @@ class _RegisterScreenState extends State<RegisterScreen> {
     if (_eligibilityErrorMessage != null) {
       setState(() => _eligibilityErrorMessage = null);
     }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _loadCourses();
+  }
+
+  Future<void> _loadCourses() async {
+    try {
+      await ProgramCatalog.instance.ensureLoaded();
+    } catch (_) {
+      // Seed fallback remains available via CourseConstants.
+    }
+    if (!mounted) return;
+    setState(() {
+      _coursesLoading = false;
+      if (_selectedCourse == null ||
+          !CourseConstants.courses.contains(_selectedCourse)) {
+        _selectedCourse = CourseConstants.courses.isEmpty
+            ? null
+            : CourseConstants.courses.first;
+      }
+    });
   }
 
   @override
@@ -222,7 +249,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
       children: [
         _VerifiedRecordCard(
           name: _fullNameController.text.trim(),
-          course: _selectedCourse,
+          course: _selectedCourse ?? '',
           studentId: _studentIdController.text.trim(),
           onChange: _isLoading ? null : _changeRecord,
         ),
@@ -312,7 +339,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
       children: [
         _VerifiedRecordCard(
           name: _fullNameController.text.trim(),
-          course: _selectedCourse,
+          course: _selectedCourse ?? '',
           studentId: _studentIdController.text.trim(),
           onChange: null,
         ),
@@ -382,8 +409,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
   }
 
   Widget _buildCourseDropdown() {
+    final courses = CourseConstants.courses;
     return DropdownButtonFormField<String>(
-      initialValue: _selectedCourse,
+      initialValue: courses.contains(_selectedCourse) ? _selectedCourse : null,
       borderRadius: PortalMenu.dropdownRadius,
       dropdownColor: PortalTheme.card,
       style: const TextStyle(fontSize: 14, color: PortalTheme.textPrimary),
@@ -395,16 +423,19 @@ class _RegisterScreenState extends State<RegisterScreen> {
         label: 'Course',
         icon: Icons.school_outlined,
       ),
-      items: CourseConstants.courses
+      items: courses
           .map((c) => DropdownMenuItem(value: c, child: Text(c)))
           .toList(),
-      onChanged: (v) {
-        if (v != null) {
-          setState(() => _selectedCourse = v);
-          _clearEligibilityError();
-        }
-      },
-      validator: (v) => v == null ? 'Select your course' : null,
+      onChanged: _coursesLoading || courses.isEmpty
+          ? null
+          : (v) {
+              if (v != null) {
+                setState(() => _selectedCourse = v);
+                _clearEligibilityError();
+              }
+            },
+      validator: (v) =>
+          v == null || !CourseConstants.isValid(v) ? 'Select your course' : null,
     );
   }
 
@@ -447,7 +478,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
     try {
       final result = await _eligibilityService.validate(
         fullName: _fullNameController.text,
-        course: _selectedCourse,
+        course: _selectedCourse ?? '',
         studentId: _studentIdController.text,
       );
 
@@ -671,7 +702,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
       await _eligibilityService.linkRegistration(
         memberId: _rosterMemberId!,
         fullName: fullName,
-        course: _selectedCourse,
+        course: _selectedCourse ?? '',
         studentId: studentId,
         email: email,
       );

@@ -46,6 +46,19 @@ void main() {
       expect(rows, hasLength(1));
       expect(rows.first['Degree(s) & Specialization(s)'], 'BSIT');
       expect(rows.first['Year Graduated'], '2020');
+      expect(rows.first.containsKey('Honor(s) or Award(s) Received'), isFalse);
+    });
+
+    test('does not keep a row that only had honors', () {
+      final rows = IndividualInfoSheetPdf.educationRows([
+        {
+          'Degree(s) & Specialization(s)': '',
+          'College or University': '',
+          'Year Graduated': '',
+          'Honor(s) or Award(s) Received': 'Cum Laude',
+        },
+      ]);
+      expect(rows, isEmpty);
     });
   });
 

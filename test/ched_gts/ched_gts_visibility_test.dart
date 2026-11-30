@@ -95,17 +95,15 @@ void main() {
       expect(v, contains('ched_27'));
     });
 
-    test('24a=No skips accepting reasons 24b and shows change reasons', () {
+    test('24a=No skips accepting and changing reasons; continues at 27', () {
       final v = ChedGtsVisibility.visibleItemIds({
         'ched_16': ChedGtsBuiltin.yes,
         'ched_22': ChedGtsBuiltin.yes,
         'ched_24a': ChedGtsBuiltin.no,
-        'ched_25': ['Other reason(s), please specify'],
       });
       expect(v, contains('ched_24a'));
       expect(v, isNot(contains('ched_24b')));
-      expect(v, contains('ched_25'));
-      expect(v, contains('ched_25_other'));
+      expect(v, isNot(contains('ched_25')));
       expect(v, contains('ched_27'));
     });
 

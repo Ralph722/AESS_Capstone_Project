@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import 'package:alumni_system/core/services/app_session.dart';
 import 'package:alumni_system/features/alumni/profile/data/user_profile_service.dart';
 import 'package:alumni_system/features/surveys/ched_gts/ched_gts_contacts.dart';
+import 'package:alumni_system/features/surveys/ched_gts/ched_gts_first_job_history.dart';
 import 'package:alumni_system/features/surveys/ched_gts/ched_gts_prefill.dart';
 import 'package:alumni_system/features/alumni/tracer/data/tracer_reminder_service.dart';
 import 'package:alumni_system/features/alumni/tracer/presentation/tracer_history_screen.dart';
@@ -51,6 +52,7 @@ class _TracerScreenState extends State<TracerScreen> {
   String? _chedSurveyId;
   Map<String, dynamic> _chedAnswers = {};
   Map<String, dynamic> _chedPrefilled = {};
+  ChedGtsFirstJobHistory? _chedFirstJobHistory;
   ChedGtsContactOriginals? _chedContacts;
   bool _chedHasDraft = false;
   TracerReminder? _chedReminder;
@@ -210,6 +212,7 @@ class _TracerScreenState extends State<TracerScreen> {
           _chedSurveyId = null;
           _chedAnswers = {};
           _chedPrefilled = {};
+          _chedFirstJobHistory = null;
           _chedContacts = null;
           _chedHasDraft = false;
           _chedReminder = null;
@@ -229,10 +232,11 @@ class _TracerScreenState extends State<TracerScreen> {
         assignment.surveyId,
         uid,
       );
-      final pastAnswers = await _surveyService.getLatestSubmittedChedAnswers(
+      final pastContext = await _surveyService.getLatestSubmittedChedContext(
         uid,
         excludeSurveyId: assignment.surveyId,
       );
+      final pastAnswers = pastContext?.answers;
       final profile = await _profileService.getTracerProfile(uid);
 
       // Profile details and historical answers (Sections A, B, C) are
@@ -248,11 +252,18 @@ class _TracerScreenState extends State<TracerScreen> {
         prefill: prefill,
       );
       final reminder = await reminderFuture;
+      final firstJobHistory = ChedGtsFirstJobHistory.fromPriorAnswers(
+        pastAnswers,
+        sourceTitle: pastContext?.surveyTitle,
+        sourceSubmittedAt: pastContext?.submittedAt,
+      );
 
       if (!mounted) return;
       setState(() {
         _chedAnswers = merged;
         _chedPrefilled = prefill;
+        _chedFirstJobHistory =
+            firstJobHistory.isUsable ? firstJobHistory : null;
         _chedContacts = profile == null
             ? null
             : ChedGtsContactOriginals(
@@ -278,6 +289,7 @@ class _TracerScreenState extends State<TracerScreen> {
       surveyId: surveyId,
       initialAnswers: _chedAnswers,
       prefilledAnswers: _chedPrefilled,
+      firstJobHistory: _chedFirstJobHistory,
       closeAt: _surveyById[surveyId]?.closeAt,
       aiHelpEnabled: _surveyById[surveyId]?.aiHelpEnabled ?? true,
       contactOriginals: _chedContacts,

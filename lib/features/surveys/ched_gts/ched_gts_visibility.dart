@@ -87,10 +87,10 @@ abstract final class ChedGtsVisibility {
             othersId: 'ched_24b_other',
             triggerOptions: const ['Other reason(s), please specify'],
           );
-        } else if (related == ChedGtsBuiltin.no) {
-          // Paper: "If NO, proceed to Question 26" (reasons for changing job).
-          _addChangingJob(visible, answers);
         }
+        // Q24 = No: campus divergence from paper ("proceed to Question 26").
+        // First-job holders have not changed jobs, so skip Q25/Q26 and
+        // continue at Q27+ (already visible for all employed respondents).
       } else if (firstJob == ChedGtsBuiltin.no) {
         _addChangingJob(visible, answers);
       }
@@ -194,7 +194,22 @@ abstract final class ChedGtsVisibility {
         return value is List && value.isNotEmpty;
       case ChedGtsFieldType.matrix:
         if (value is! Map) return false;
-        // At least one cell checked.
+        // Q30: both first-job and current-job columns must be filled.
+        if (item.id == 'ched_30') {
+          for (final col in item.matrixColumns) {
+            var colFilled = false;
+            for (final row in item.matrixRows) {
+              final rowMap = value[row];
+              if (rowMap is Map && rowMap[col] == true) {
+                colFilled = true;
+                break;
+              }
+            }
+            if (!colFilled) return false;
+          }
+          return item.matrixColumns.isNotEmpty;
+        }
+        // Other matrices: at least one cell checked.
         for (final v in value.values) {
           if (v is Map && v.values.any((c) => c == true)) return true;
           if (v == true) return true;

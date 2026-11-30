@@ -71,6 +71,8 @@ class ChedGtsForm extends StatefulWidget {
     this.prefilledAnswers = const {},
     this.notesStyle = kChedGtsNotesStyle,
     this.nameLocked = false,
+    this.lockedItemIds = const {},
+    this.lockedMatrixColumns = const {},
   });
 
   final Map<String, dynamic> answers;
@@ -102,6 +104,12 @@ class ChedGtsForm extends StatefulWidget {
   /// Q1 name is read-only (verified record) unless the marriage opt-in
   /// unlocks it in the wizard.
   final bool nameLocked;
+
+  /// First-job history items locked after Q22 reuse.
+  final Set<String> lockedItemIds;
+
+  /// Matrix columns locked per item id (e.g. Q30.1).
+  final Map<String, Set<String>> lockedMatrixColumns;
 
   @override
   State<ChedGtsForm> createState() => _ChedGtsFormState();
@@ -238,9 +246,12 @@ class _ChedGtsFormState extends State<ChedGtsForm> {
       final isHistoricalSingleOrMatrix =
           (item.id == 'ched_15b' || item.id == 'ched_15b_other') &&
           widget.prefilledAnswers[item.id] != null;
+      final isFirstJobLocked = widget.lockedItemIds.contains(item.id);
+      final matrixLocks = widget.lockedMatrixColumns[item.id] ?? const {};
       final effectiveReadOnly = widget.readOnly ||
           isPermanentDemographic ||
-          isHistoricalSingleOrMatrix;
+          isHistoricalSingleOrMatrix ||
+          isFirstJobLocked;
 
       children.add(
         _ItemCard(
@@ -252,13 +263,15 @@ class _ChedGtsFormState extends State<ChedGtsForm> {
           missing: missing.contains(item.id),
           fromProfile:
               !effectiveReadOnly &&
+              matrixLocks.isEmpty &&
               ChedGtsPrefill.showsProfileNote(
                 item.id,
                 _answers[item.id],
                 widget.prefilledAnswers,
               ),
           demographicLocked: isPermanentDemographic,
-          historicalLocked: isHistoricalSingleOrMatrix,
+          historicalLocked: isHistoricalSingleOrMatrix || isFirstJobLocked,
+          lockedMatrixColumns: matrixLocks,
           prefilledRows: widget.prefilledAnswers[item.id] is List
               ? widget.prefilledAnswers[item.id] as List
               : null,
@@ -829,6 +842,7 @@ class _ItemCard extends StatelessWidget {
     this.fromProfile = false,
     this.demographicLocked = false,
     this.historicalLocked = false,
+    this.lockedMatrixColumns = const {},
     this.prefilledRows,
     this.nameLocked = false,
     this.onHelp,
@@ -861,6 +875,9 @@ class _ItemCard extends StatelessWidget {
 
   /// Single choice or matrix prefilled from a previous survey.
   final bool historicalLocked;
+
+  /// Matrix columns locked for this item (Q30.1 first-job history).
+  final Set<String> lockedMatrixColumns;
 
   /// Prefilled rows for table items (Q12 degrees, Q13 exams, Q15a studies).
   final List<dynamic>? prefilledRows;
@@ -905,9 +922,12 @@ class _ItemCard extends StatelessWidget {
     return [
       if (recommendation == null && helpText != null)
         Text(helpText, style: _noteStyle),
-      if (historicalLocked)
+      if (historicalLocked || lockedMatrixColumns.isNotEmpty)
         Text(
-          'Prefilled from your previous tracer survey response · Read only.',
+          lockedMatrixColumns.isNotEmpty && !historicalLocked
+              ? 'First-job level (30.1) is prefilled from your previous '
+                    'tracer survey · Read only. Update your current job (30.2).'
+              : 'Prefilled from your previous tracer survey response · Read only.',
           style: _noteStyle,
         ),
       if (fromProfile) Text(profileNote, style: _noteStyle),
@@ -974,10 +994,13 @@ class _ItemCard extends StatelessWidget {
         const SizedBox(height: 8),
         _HelpNote(text: item.helpText!),
       ],
-      if (historicalLocked) ...[
+      if (historicalLocked || lockedMatrixColumns.isNotEmpty) ...[
         const SizedBox(height: 8),
         Text(
-          'Prefilled from your previous tracer survey · Read only.',
+          lockedMatrixColumns.isNotEmpty && !historicalLocked
+              ? 'First-job level (30.1) is prefilled from your previous '
+                    'tracer survey · Read only. Update your current job (30.2).'
+              : 'Prefilled from your previous tracer survey · Read only.',
           style: _noteStyle.copyWith(fontStyle: FontStyle.italic),
         ),
       ],
@@ -1063,7 +1086,7 @@ class _ItemCard extends StatelessWidget {
                   ),
                 ),
               ),
-              if (historicalLocked) ...[
+              if (historicalLocked || lockedMatrixColumns.isNotEmpty) ...[
                 const SizedBox(width: 8),
                 const _StatusBadge(
                   label: 'From Previous Survey',
@@ -1107,7 +1130,7 @@ class _ItemCard extends StatelessWidget {
                 ],
               ),
             ),
-          ] else if (historicalLocked) ...[
+          ] else if (historicalLocked || lockedMatrixColumns.isNotEmpty) ...[
             const SizedBox(height: 8),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
@@ -1128,7 +1151,10 @@ class _ItemCard extends StatelessWidget {
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      'Prefilled from your previous survey response · Read only',
+                      lockedMatrixColumns.isNotEmpty && !historicalLocked
+                          ? 'First-job level (30.1) from previous survey · '
+                              'Read only — update current job (30.2)'
+                          : 'Prefilled from your previous survey response · Read only',
                       style: PortalTheme.meta.copyWith(
                         fontSize: 12,
                         color: PortalTheme.textSecondary,
@@ -1333,6 +1359,7 @@ class _ItemCard extends StatelessWidget {
               ? Map<String, dynamic>.from(value as Map)
               : <String, dynamic>{},
           readOnly: readOnly,
+          lockedColumns: lockedMatrixColumns,
           onChanged: onChanged,
         );
       case ChedGtsFieldType.tableRows:
@@ -1604,12 +1631,14 @@ class _MatrixField extends StatelessWidget {
     required this.value,
     required this.onChanged,
     required this.readOnly,
+    this.lockedColumns = const {},
   });
 
   final ChedGtsItem item;
   final Map<String, dynamic> value;
   final ValueChanged<Map<String, dynamic>> onChanged;
   final bool readOnly;
+  final Set<String> lockedColumns;
 
   static const _minLabelWidth = 160.0;
   static const _minCheckWidth = 120.0;
@@ -1674,6 +1703,7 @@ class _MatrixField extends StatelessWidget {
               ),
               ...item.matrixColumns.map((col) {
                 final checked = rowMap[col] == true;
+                final colLocked = readOnly || lockedColumns.contains(col);
                 return DataCell(
                   SizedBox(
                     width: checkWidth,
@@ -1685,7 +1715,7 @@ class _MatrixField extends StatelessWidget {
                           color: PortalTheme.navy.withValues(alpha: 0.6),
                           width: 1.5,
                         ),
-                        onChanged: readOnly
+                        onChanged: colLocked
                             ? null
                             : (v) {
                                 final next = Map<String, dynamic>.from(value);

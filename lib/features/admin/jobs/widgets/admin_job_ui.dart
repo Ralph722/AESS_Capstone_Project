@@ -7,6 +7,7 @@ import 'package:intl/intl.dart';
 import 'package:alumni_system/core/utils/app_image.dart';
 import 'package:alumni_system/core/utils/export_platform.dart';
 import 'package:alumni_system/features/admin/roster/widgets/alumni_directory_ui.dart';
+import 'package:alumni_system/features/forum/widgets/forum_formatted_text.dart';
 import 'package:alumni_system/features/jobs/models/job_interest_model.dart';
 import 'package:alumni_system/features/jobs/models/job_posting_model.dart';
 import 'package:alumni_system/features/jobs/widgets/job_ui.dart';
@@ -1111,18 +1112,23 @@ class _JobDetailsPanel extends StatelessWidget {
                 _cardSection(
                   title: 'Description',
                   icon: Icons.notes_outlined,
-                  child: Text(
-                    job.description.trim().isEmpty
-                        ? 'No description provided.'
-                        : job.description.trim(),
-                    style: TextStyle(
-                      fontSize: 13.5,
-                      height: 1.45,
-                      color: job.description.trim().isEmpty
-                          ? AdminJobTheme.textMuted
-                          : AdminJobTheme.textSecondary,
-                    ),
-                  ),
+                  child: job.description.trim().isEmpty
+                      ? const Text(
+                          'No description provided.',
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            height: 1.45,
+                            color: AdminJobTheme.textMuted,
+                          ),
+                        )
+                      : ForumFormattedText(
+                          job.description,
+                          style: const TextStyle(
+                            fontSize: 13.5,
+                            height: 1.45,
+                            color: AdminJobTheme.textSecondary,
+                          ),
+                        ),
                 ),
                 if (job.requirements.isNotEmpty) ...[
                   const SizedBox(height: 12),

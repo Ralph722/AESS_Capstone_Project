@@ -268,18 +268,13 @@ abstract final class IndividualInfoSheetPdf {
       final degree = _cell(row, kChedGtsPdfEduDegreeCol);
       final college = _cell(row, kChedGtsPdfEduCollegeCol);
       final year = _cell(row, kChedGtsPdfEduYearCol);
-      final honors = _cell(row, kChedGtsPdfEduHonorsCol);
-      if (degree.isEmpty &&
-          college.isEmpty &&
-          year.isEmpty &&
-          honors.isEmpty) {
+      if (degree.isEmpty && college.isEmpty && year.isEmpty) {
         continue;
       }
       out.add({
         kChedGtsPdfEduDegreeCol: degree,
         kChedGtsPdfEduCollegeCol: college,
         kChedGtsPdfEduYearCol: year,
-        kChedGtsPdfEduHonorsCol: honors,
       });
     }
     return out;
@@ -420,7 +415,6 @@ abstract final class IndividualInfoSheetPdf {
               kChedGtsPdfEduDegreeCol: '',
               kChedGtsPdfEduCollegeCol: '',
               kChedGtsPdfEduYearCol: '',
-              kChedGtsPdfEduHonorsCol: '',
             },
           ]
         : rows;
@@ -475,11 +469,6 @@ abstract final class IndividualInfoSheetPdf {
               cell(
                 'Year Graduated',
                 displayRows[i][kChedGtsPdfEduYearCol] ?? '',
-                flex: 1,
-              ),
-              cell(
-                'Honor(s) or Award(s)',
-                displayRows[i][kChedGtsPdfEduHonorsCol] ?? '',
                 flex: 2,
               ),
             ],

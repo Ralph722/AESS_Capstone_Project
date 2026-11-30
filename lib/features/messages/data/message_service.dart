@@ -267,11 +267,23 @@ class MessageService {
     }
 
     if (byUser.isNotEmpty) {
+      final hidden = await _repo.fetchSoftHiddenPeerIds(byUser.keys);
+      for (final id in hidden) {
+        byUser.remove(id);
+      }
+    }
+
+    if (byUser.isNotEmpty) {
       final profiles = await _repo.fetchUserProfiles(byUser.keys);
       for (final entry in profiles.entries) {
         final summary = byUser[entry.key];
         if (summary == null) continue;
         final p = entry.value;
+        // Soft-hide anonymized display names if RLS missed them.
+        if ((p.displayName ?? '').trim().toLowerCase() == 'deleted alumni') {
+          byUser.remove(entry.key);
+          continue;
+        }
         byUser[entry.key] = summary.copyWith(
           name: (p.displayName?.isNotEmpty == true)
               ? p.displayName
@@ -362,11 +374,22 @@ class MessageService {
     }
 
     if (byUser.isNotEmpty) {
+      final hidden = await _repo.fetchSoftHiddenPeerIds(byUser.keys);
+      for (final id in hidden) {
+        byUser.remove(id);
+      }
+    }
+
+    if (byUser.isNotEmpty) {
       final profiles = await _repo.fetchUserProfiles(byUser.keys);
       for (final entry in profiles.entries) {
         final summary = byUser[entry.key];
         if (summary == null) continue;
         final p = entry.value;
+        if ((p.displayName ?? '').trim().toLowerCase() == 'deleted alumni') {
+          byUser.remove(entry.key);
+          continue;
+        }
         byUser[entry.key] = summary.copyWith(
           name: (p.displayName?.isNotEmpty == true)
               ? p.displayName

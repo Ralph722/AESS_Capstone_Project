@@ -6,6 +6,7 @@ import 'package:xml/xml.dart';
 
 import 'package:alumni_system/core/constants/course_constants.dart';
 import 'package:alumni_system/features/admin/roster/data/alumni_member_service.dart';
+import 'package:alumni_system/features/admin/roster/data/program_catalog.dart';
 
 class RosterImportRow {
   RosterImportRow({
@@ -402,6 +403,11 @@ class AlumniRosterImportService {
 
   Future<RosterImportResult> importRows(List<RosterImportRow> rows) async {
     final result = RosterImportResult();
+    try {
+      await ProgramCatalog.instance.ensureLoaded();
+    } catch (_) {
+      // Fall back to bound/seed CourseConstants for validation.
+    }
     final existingKeys = await _memberService.existingStudentCourseKeys();
 
     for (final row in rows) {

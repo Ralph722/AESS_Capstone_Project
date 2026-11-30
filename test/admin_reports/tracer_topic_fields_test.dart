@@ -60,7 +60,7 @@ void main() {
 
   test('placement mobility measures answer (Q23, Q25, Q26)', () {
     // Stay reasons require first-job path; accepting requires related=Yes;
-    // changing requires related=No (or not first job).
+    // changing requires not first job (Q22 = No).
     final stay = TracerTabStats(
       waves: [
         (
@@ -100,8 +100,7 @@ void main() {
           respondents: [
             for (var i = 0; i < 6; i++)
               respondent('c$i', {
-                'ched_22': ChedGtsBuiltin.yes,
-                'ched_24a': ChedGtsBuiltin.no,
+                'ched_22': ChedGtsBuiltin.no,
                 'ched_25': ['Proximity to residence'],
               }),
           ],

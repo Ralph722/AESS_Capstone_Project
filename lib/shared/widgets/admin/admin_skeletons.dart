@@ -1347,3 +1347,135 @@ class AdminMemberDetailSkeleton extends StatelessWidget {
     return const PortalDetailSkeleton();
   }
 }
+
+/// DSS finding detail panel — header + dual content cards.
+class AdminDssFindingSkeleton extends StatelessWidget {
+  const AdminDssFindingSkeleton({super.key});
+
+  static const _chip = BorderRadius.all(Radius.circular(8));
+
+  @override
+  Widget build(BuildContext context) {
+    return ShimmerScope(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final wide = constraints.maxWidth >= AdminDensity.desktopSplitMin;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const SizedBox(
+                height: 52,
+                child: Row(
+                  children: [
+                    Skeleton(width: 36, height: 36, borderRadius: _chip),
+                    SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Skeleton(width: 220, height: 16),
+                          SizedBox(height: 6),
+                          Skeleton(width: 160, height: 11),
+                        ],
+                      ),
+                    ),
+                    SizedBox(width: 12),
+                    Skeleton(width: 72, height: 28, borderRadius: _chip),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+              Expanded(
+                child: wide
+                    ? const Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(flex: 3, child: _FindingPanelSkeleton()),
+                          SizedBox(width: 12),
+                          Expanded(flex: 2, child: _FindingPanelSkeleton()),
+                        ],
+                      )
+                    : const SingleChildScrollView(
+                        child: Column(
+                          children: [
+                            _FindingPanelSkeleton(height: 220),
+                            SizedBox(height: 12),
+                            _FindingPanelSkeleton(height: 180),
+                            SizedBox(height: 12),
+                            _FindingPanelSkeleton(height: 160),
+                          ],
+                        ),
+                      ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// Short strip used while curriculum suggestions load.
+class AdminDssSuggestionsSkeleton extends StatelessWidget {
+  const AdminDssSuggestionsSkeleton({super.key});
+
+  static const _chip = BorderRadius.all(Radius.circular(8));
+
+  @override
+  Widget build(BuildContext context) {
+    return const ShimmerScope(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Skeleton(width: double.infinity, height: 12),
+          SizedBox(height: 8),
+          Skeleton(width: double.infinity, height: 12),
+          SizedBox(height: 8),
+          Skeleton(width: 180, height: 12),
+          SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(child: Skeleton(height: 56, borderRadius: _chip)),
+              SizedBox(width: 8),
+              Expanded(child: Skeleton(height: 56, borderRadius: _chip)),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _FindingPanelSkeleton extends StatelessWidget {
+  const _FindingPanelSkeleton({this.height = 280});
+
+  final double height;
+
+  static const _chip = BorderRadius.all(Radius.circular(8));
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: height,
+      padding: const EdgeInsets.all(14),
+      decoration: AdminSurfaces.card(),
+      child: const Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Skeleton(width: 140, height: 14),
+          SizedBox(height: 10),
+          Skeleton(width: double.infinity, height: 11),
+          SizedBox(height: 6),
+          Skeleton(width: double.infinity, height: 11),
+          SizedBox(height: 6),
+          Skeleton(width: 200, height: 11),
+          SizedBox(height: 16),
+          Skeleton(width: double.infinity, height: 72, borderRadius: _chip),
+          SizedBox(height: 12),
+          Skeleton(width: 120, height: 36, borderRadius: _chip),
+        ],
+      ),
+    );
+  }
+}

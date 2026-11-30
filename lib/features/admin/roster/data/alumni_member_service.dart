@@ -125,7 +125,9 @@ class AlumniMemberService {
       fullName: member.fullName,
       course: member.course.isNotEmpty
           ? member.course
-          : CourseConstants.courses.first,
+          : (CourseConstants.courses.isNotEmpty
+              ? CourseConstants.courses.first
+              : member.course),
       studentId: member.studentId.isNotEmpty
           ? member.studentId
           : 'LEGACY-${DateTime.now().millisecondsSinceEpoch}',

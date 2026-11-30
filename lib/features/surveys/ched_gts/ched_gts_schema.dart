@@ -645,8 +645,11 @@ abstract final class ChedGtsBuiltin {
       matrixRows: _jobLevels,
       matrixColumns: const ['30.1. First Job', '30.2. Current or Present Job'],
       helpText:
-          'Tick one level for your first job and one for your current '
-          'job. Rank or Clerical: staff or support roles, e.g. clerk, '
+          'Tick one level for your first job (30.1) and one for your '
+          'current or present job (30.2). Current job means the job you '
+          'have now — it may still be your first job if you have not '
+          'changed jobs. It does not mean your second job. '
+          'Rank or Clerical: staff or support roles, e.g. clerk, '
           'cashier, encoder. Professional, Technical or Supervisory: '
           'specialist or team-lead roles, e.g. engineer, teacher, '
           'programmer, supervisor. Managerial or Executive: you head a '

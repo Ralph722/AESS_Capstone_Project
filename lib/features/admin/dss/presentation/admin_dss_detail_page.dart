@@ -16,8 +16,10 @@ import 'package:alumni_system/features/admin/dss/widgets/dss_accountability_card
 import 'package:alumni_system/features/admin/dss/widgets/dss_action_dialogs.dart';
 import 'package:alumni_system/features/admin/dss/widgets/dss_outcome_card.dart';
 import 'package:alumni_system/features/announcements/data/announcement_service.dart';
+import 'package:alumni_system/shared/widgets/admin/admin_confirm_dialog.dart';
 import 'package:alumni_system/shared/widgets/admin/admin_density.dart';
 import 'package:alumni_system/shared/widgets/admin/admin_dialogs.dart';
+import 'package:alumni_system/shared/widgets/admin/admin_skeletons.dart';
 import 'package:alumni_system/shared/widgets/admin/admin_theme.dart';
 
 /// Inline DSS flag detail panel (Surveys-style workspace).
@@ -635,31 +637,19 @@ class _AdminDssDetailPanelState extends State<AdminDssDetailPanel> {
     final flag = _flag;
     if (flag == null) return;
     if (!silent) {
-      final proceed = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          backgroundColor: Colors.white,
-          surfaceTintColor: Colors.transparent,
-          title: const Text('Check outcome'),
-          content: const Text(
+      final proceed = await showAdminConfirmDialog(
+        context,
+        title: 'Check outcome',
+        message:
             'Outcome is judged from the next CHED GTS wave after this '
             'intervention started.\n\n'
             'If that wave is still open, you will see a preview only — the '
             'final judgment waits until the wave closes.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Check now'),
-            ),
-          ],
-        ),
+        confirmLabel: 'Check now',
+        cancelLabel: 'Cancel',
+        icon: Icons.fact_check_outlined,
       );
-      if (proceed != true || !mounted) return;
+      if (!proceed || !mounted) return;
       setState(() => _saving = true);
     }
     try {
@@ -911,7 +901,7 @@ class _AdminDssDetailPanelState extends State<AdminDssDetailPanel> {
                   ),
                   initiallyExpanded: _planDetailsExpanded,
                   tilePadding: const EdgeInsets.symmetric(horizontal: 12),
-                  childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+                  childrenPadding: const EdgeInsets.fromLTRB(12, 12, 12, 10),
                   onExpansionChanged: (open) =>
                       setState(() => _planDetailsExpanded = open),
                   title: const Text(
@@ -923,6 +913,18 @@ class _AdminDssDetailPanelState extends State<AdminDssDetailPanel> {
                     ),
                   ),
                 children: [
+                  const Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      'What is being done',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: AdminColors.textSecondary,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
                   TextField(
                     controller: _planDescriptionCtrl,
                     minLines: 2,
@@ -933,7 +935,11 @@ class _AdminDssDetailPanelState extends State<AdminDssDetailPanel> {
                     enabled: canEdit,
                     decoration: _fieldDecoration(
                       'What is being done',
-                    ).copyWith(alignLabelWithHint: true),
+                    ).copyWith(
+                      labelText: null,
+                      floatingLabelBehavior: FloatingLabelBehavior.never,
+                      alignLabelWithHint: true,
+                    ),
                   ),
                   const SizedBox(height: 10),
                   TextField(
@@ -1047,7 +1053,10 @@ class _AdminDssDetailPanelState extends State<AdminDssDetailPanel> {
   @override
   Widget build(BuildContext context) {
     if (_loading) {
-      return const Center(child: CircularProgressIndicator());
+      return const Padding(
+        padding: EdgeInsets.fromLTRB(16, 8, 16, 16),
+        child: AdminDssFindingSkeleton(),
+      );
     }
     if (_error != null || _flag == null) {
       return Column(
@@ -1768,17 +1777,7 @@ class _AdminDssDetailPanelState extends State<AdminDssDetailPanel> {
     if (s == null) {
       children.add(
         _loadingSuggestions
-            ? const Row(
-                children: [
-                  SizedBox(
-                    width: 14,
-                    height: 14,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  ),
-                  SizedBox(width: 8),
-                  Text('Reading curriculum suggestions…', style: secondary),
-                ],
-              )
+            ? const AdminDssSuggestionsSkeleton()
             : const Text(
                 'Could not load curriculum suggestions.',
                 style: muted,
@@ -2174,15 +2173,29 @@ class _AdminDssDetailPanelState extends State<AdminDssDetailPanel> {
           'or add notes.',
       children: [
         const SizedBox(height: 10),
+        const Align(
+          alignment: Alignment.centerLeft,
+          child: Text(
+            'Admin note',
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: AdminColors.textSecondary,
+            ),
+          ),
+        ),
+        const SizedBox(height: 6),
         TextField(
           controller: _noteCtrl,
           minLines: 3,
           maxLines: 5,
           style: const TextStyle(fontSize: 13),
           onChanged: (_) => setState(() {}),
-          decoration: _fieldDecoration(
-            'Admin note',
-          ).copyWith(alignLabelWithHint: true),
+          decoration: _fieldDecoration('Admin note').copyWith(
+            labelText: null,
+            floatingLabelBehavior: FloatingLabelBehavior.never,
+            alignLabelWithHint: true,
+          ),
         ),
         const SizedBox(height: 12),
         Wrap(
@@ -2295,15 +2308,29 @@ class _AdminDssDetailPanelState extends State<AdminDssDetailPanel> {
           // Note is for Resolve / follow-up — hide until work has started.
           if (started) ...[
             const SizedBox(height: 10),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                closed ? 'Admin note' : 'Admin note (required to resolve)',
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: AdminColors.textSecondary,
+                ),
+              ),
+            ),
+            const SizedBox(height: 6),
             TextField(
               controller: _noteCtrl,
               minLines: 3,
               maxLines: 5,
               style: const TextStyle(fontSize: 13),
               onChanged: (_) => setState(() {}),
-              decoration: _fieldDecoration(
-                closed ? 'Admin note' : 'Admin note (required to resolve)',
-              ).copyWith(alignLabelWithHint: true),
+              decoration: _fieldDecoration('Admin note').copyWith(
+                labelText: null,
+                floatingLabelBehavior: FloatingLabelBehavior.never,
+                alignLabelWithHint: true,
+              ),
             ),
           ],
           const SizedBox(height: 12),

@@ -366,11 +366,19 @@ class _ForumJobOfferFlowPageState extends State<ForumJobOfferFlowPage> {
 
   EdgeInsets _pagePadding(BuildContext context) {
     final width = MediaQuery.sizeOf(context).width;
-    final inset = PortalBreakpoints.centeredInset(width, maxWidth: 720);
+    // minInset: 0 — avoid stacking the default 16 with our own gutter
+    // (that left ~32px empty on each side and crushed phone fields).
+    final inset = PortalBreakpoints.centeredInset(
+      width,
+      maxWidth: 720,
+      minInset: 0,
+    );
+    final gutter =
+        PortalBreakpoints.isCompact(width) ? PortalTheme.space2 : PortalTheme.space3;
     return EdgeInsets.fromLTRB(
-      inset + PortalTheme.space3,
+      inset + gutter,
       PortalTheme.space2,
-      inset + PortalTheme.space3,
+      inset + gutter,
       PortalTheme.space3,
     );
   }

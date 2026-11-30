@@ -9,6 +9,7 @@ import 'package:alumni_system/features/jobs/data/job_service.dart';
 import 'package:alumni_system/features/messages/data/message_open_bus.dart';
 import 'package:alumni_system/features/messages/data/message_service.dart';
 import 'package:alumni_system/features/admin/roster/data/alumni_member_service.dart';
+import 'package:alumni_system/features/admin/roster/data/program_catalog.dart';
 import 'package:alumni_system/features/surveys/data/survey_service.dart';
 import 'package:alumni_system/features/announcements/data/announcement_service.dart';
 import 'package:alumni_system/features/alumni/tracer/data/id_tracer_service.dart';
@@ -139,6 +140,7 @@ class _AdminDashboardWebState extends State<AdminDashboardWeb>
       (_) => PortalOverlayTheme.suspended.value = true,
     );
     _profile.refresh();
+    unawaited(ProgramCatalog.instance.ensureLoaded());
     _loadCriticalMetrics();
     _loadFeedPanels();
     _loadInsights();

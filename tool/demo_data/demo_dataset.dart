@@ -548,11 +548,10 @@ class DemoDataset {
           ? ['Salaries and benefits', 'Proximity to residence']
           : ['Salaries and benefits', 'Related to course or program of study'];
       a['ched_24a'] = mismatch ? ChedGtsBuiltin.no : ChedGtsBuiltin.yes;
-      if (mismatch) {
-        a['ched_25'] = ['Salaries & benefits', 'Career challenge'];
-      } else {
+      if (!mismatch) {
         a['ched_24b'] = ['Salaries & benefits', 'Related to special skills'];
       }
+      // First-job holders skip Q26 (changing reasons) even when unrelated.
     } else {
       a['ched_25'] = ['Career challenge'];
     }

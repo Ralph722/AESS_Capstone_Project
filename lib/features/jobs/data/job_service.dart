@@ -243,7 +243,7 @@ class JobService {
     }
   }
 
-  /// Marks past-deadline active jobs as expired (admin / maintenance).
+  /// Archives past-deadline active jobs (admin / maintenance).
   /// Prefers the server RPC; falls back to a client scan if the RPC is missing.
   Future<int> expirePastDeadlineJobs({bool force = false}) async {
     final now = DateTime.now();
@@ -271,20 +271,21 @@ class JobService {
           .select('id, status, data')
           .eq('status', 'active');
       final jobs = rows.map(JobPosting.fromSupabaseRow).toList();
-      final toExpire = JobExpiration.jobsNeedingExpire(jobs);
-      for (final job in toExpire) {
-        final expired = job.copyWith(status: 'expired', isActive: false);
+      final toArchive = JobExpiration.jobsNeedingExpire(jobs);
+      for (final job in toArchive) {
+        final archived = job.copyWith(status: 'archived', isActive: false);
         await _supabase
             .from('jobs')
-            .upsert(expired.toSupabaseRow(), onConflict: 'id');
+            .upsert(archived.toSupabaseRow(), onConflict: 'id');
       }
-      return toExpire.length;
+      return toArchive.length;
     } catch (_) {
       return 0;
     }
   }
 
-  /// Increments views once per job per app session (alumni details open).
+  /// Records a unique alumni view (server: once per user; admins ignored).
+  /// Session set avoids repeat RPCs in the same app session.
   Future<void> incrementViewCount(String jobId) async {
     if (jobId.isEmpty || _viewedThisSession.contains(jobId)) return;
     _viewedThisSession.add(jobId);

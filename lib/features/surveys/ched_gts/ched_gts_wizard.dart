@@ -6,6 +6,7 @@ import 'package:alumni_system/features/contact_verification/presentation/contact
 import 'package:alumni_system/shared/widgets/user/portal_action_dialog.dart';
 import 'package:alumni_system/shared/widgets/user/portal_breakpoints.dart';
 import 'package:alumni_system/features/surveys/ched_gts/ched_gts_contacts.dart';
+import 'package:alumni_system/features/surveys/ched_gts/ched_gts_first_job_history.dart';
 import 'package:alumni_system/features/surveys/ched_gts/ched_gts_form.dart';
 import 'package:alumni_system/features/surveys/ched_gts/ched_gts_progress.dart';
 import 'package:alumni_system/features/surveys/ched_gts/ched_gts_schema.dart';
@@ -40,6 +41,7 @@ class ChedGtsWizard extends StatefulWidget {
     this.saving = false,
     this.helpSurveyId,
     this.prefilledAnswers = const {},
+    this.firstJobHistory,
     this.contactOriginals,
     this.verifiedContacts = const {},
     this.onContactVerified,
@@ -51,6 +53,9 @@ class ChedGtsWizard extends StatefulWidget {
 
   /// See [ChedGtsForm.prefilledAnswers].
   final Map<String, dynamic> prefilledAnswers;
+
+  /// Prior submitted first-job answers for Q22 reuse lock.
+  final ChedGtsFirstJobHistory? firstJobHistory;
   final ChedGtsAnswersChanged onChanged;
   final Future<void> Function() onSubmit;
 
@@ -98,6 +103,11 @@ class _ChedGtsWizardState extends State<ChedGtsWizard> {
   bool _marriageNameOptedIn = false;
   bool _marriedPrompted = false;
   bool _marriedPromptOpen = false;
+
+  Set<String> _lockedItemIds = {};
+  Map<String, Set<String>> _lockedMatrixColumns = {};
+  String? _firstJobDialogForQ22;
+  bool _firstJobDialogOpen = false;
   late String _originalName;
 
   @override
@@ -106,6 +116,23 @@ class _ChedGtsWizardState extends State<ChedGtsWizard> {
     _originalName = widget.answers['ched_1']?.toString().trim() ?? '';
     _marriedPrompted =
         (widget.answers['ched_6']?.toString().trim() ?? '') == 'Married';
+    // Resume draft: restore locks silently (no dialog) when Q22 is already set.
+    final q22 = widget.answers['ched_22']?.toString().trim() ?? '';
+    if (q22.isNotEmpty && widget.firstJobHistory != null) {
+      final result = widget.firstJobHistory!.apply(
+        currentQ22: q22,
+        currentAnswers: widget.answers,
+      );
+      if (result != null) {
+        _lockedItemIds = result.lockedItemIds;
+        _lockedMatrixColumns = result.lockedMatrixColumns;
+        _firstJobDialogForQ22 = q22;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          widget.onChanged(result.answers);
+        });
+      }
+    }
   }
 
   bool get _isReview => _step == _reviewStep;
@@ -318,10 +345,110 @@ class _ChedGtsWizardState extends State<ChedGtsWizard> {
     } else if (newStatus != 'Married') {
       _marriedPrompted = false;
     }
+
+    final prevQ22 = widget.answers['ched_22']?.toString().trim() ?? '';
+    final newQ22 = next['ched_22']?.toString().trim() ?? '';
+    final q22Changed = prevQ22 != newQ22;
+    if (q22Changed) {
+      next = _applyFirstJobHistory(next, newQ22);
+    }
+
     widget.onChanged(next);
     if (becameMarried && !_marriedPrompted) {
       _marriedPrompted = true;
       unawaited(_promptMarriageNameChange());
+    }
+    if (q22Changed &&
+        newQ22.isNotEmpty &&
+        (_lockedItemIds.isNotEmpty || _lockedMatrixColumns.isNotEmpty) &&
+        _firstJobDialogForQ22 != newQ22) {
+      unawaited(_promptFirstJobHistoryReuse(newQ22));
+    }
+  }
+
+  Map<String, dynamic> _applyFirstJobHistory(
+    Map<String, dynamic> answers,
+    String q22,
+  ) {
+    final history = widget.firstJobHistory;
+    if (history == null || q22.isEmpty) {
+      setState(() {
+        _lockedItemIds = {};
+        _lockedMatrixColumns = {};
+      });
+      return answers;
+    }
+    final result = history.apply(currentQ22: q22, currentAnswers: answers);
+    if (result == null) {
+      setState(() {
+        _lockedItemIds = {};
+        _lockedMatrixColumns = {};
+      });
+      return answers;
+    }
+    setState(() {
+      _lockedItemIds = result.lockedItemIds;
+      _lockedMatrixColumns = result.lockedMatrixColumns;
+    });
+    return result.answers;
+  }
+
+  Future<void> _promptFirstJobHistoryReuse(String q22) async {
+    if (_firstJobDialogOpen || !mounted) return;
+    final history = widget.firstJobHistory;
+    if (history == null) return;
+    _firstJobDialogOpen = true;
+    _firstJobDialogForQ22 = q22;
+    try {
+      final review = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => PortalActionDialog(
+          title: 'We reused your first-job answers',
+          message:
+              'These came from your previous tracer (${history.sourceLabel}). '
+              'They are read-only. Next, update anything that may have changed.',
+          actions: [
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              style: PortalTheme.primaryButton(),
+              child: const Text('Continue'),
+            ),
+            OutlinedButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              style: PortalTheme.secondaryButton(),
+              child: const Text('Review first-job answers'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted) return;
+      final visible = ChedGtsVisibility.visibleItemIds(widget.answers);
+      if (review == true) {
+        final lockedVisible = [
+          ..._lockedItemIds.where(visible.contains),
+          if (_lockedMatrixColumns.containsKey('ched_30') &&
+              visible.contains('ched_30'))
+            'ched_30',
+        ];
+        setState(() {
+          if (lockedVisible.isNotEmpty) {
+            _focusIds = lockedVisible.toSet();
+          }
+        });
+      } else {
+        final missing = ChedGtsVisibility.missingRequiredInSection(
+          widget.answers,
+          ChedGtsSection.d,
+        ).where((id) => !_lockedItemIds.contains(id)).toList();
+        setState(() {
+          if (missing.isNotEmpty) {
+            _focusIds = missing.toSet();
+          }
+        });
+      }
+      _scrollToTop();
+    } finally {
+      _firstJobDialogOpen = false;
     }
   }
 
@@ -467,6 +594,8 @@ class _ChedGtsWizardState extends State<ChedGtsWizard> {
                   helpSurveyId: widget.helpSurveyId,
                   prefilledAnswers: widget.prefilledAnswers,
                   nameLocked: !_marriageNameOptedIn,
+                  lockedItemIds: _lockedItemIds,
+                  lockedMatrixColumns: _lockedMatrixColumns,
                 ),
               const SizedBox(height: 12),
               _WizardActions(

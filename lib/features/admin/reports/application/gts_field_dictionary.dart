@@ -187,7 +187,7 @@ abstract final class GtsFieldDictionary {
     'ched_24b_other': _Meta(''),
     'ched_25': _Meta(
       'Reasons for changing job',
-      askedOf: 'Item 22 = No, or item 24 = No',
+      askedOf: 'Item 22 = No',
     ),
     'ched_25_other': _Meta(''),
     'ched_27': _Meta(

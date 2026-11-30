@@ -800,9 +800,10 @@ class GtsProfileFormFields extends StatelessWidget {
     label: GtsConstants.labelHonorsAwards,
     icon: Icons.emoji_events_outlined,
     required: false,
-    // Profile locks this with demographicReadOnly for now.
-    readOnly: demographicReadOnly,
-    hint: demographicReadOnly ? null : 'Optional — leave blank for N/A',
+    // Editable on profile and onboarding; other demographics stay locked
+    // via demographicReadOnly.
+    readOnly: false,
+    hint: 'Optional — leave blank for N/A',
     helperText: _recordHint('honorsAwards'),
   );
 

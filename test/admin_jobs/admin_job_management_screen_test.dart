@@ -320,10 +320,25 @@ void main() {
           ),
           findsNothing,
         );
-        expect(toolbar.filters, hasLength(4));
-        for (final filter in toolbar.filters) {
+        expect(toolbar.filters, hasLength(5));
+        expect(toolbar.filters.first, isA<DirectoryToolbarFilterChip>());
+        for (final filter in toolbar.filters.skip(1)) {
           expect(filter, isA<DirectoryFilterField<String>>());
         }
+        expect(
+          find.descendant(
+            of: find.byType(AdminSaaSTabs),
+            matching: find.text('Expired'),
+          ),
+          findsNothing,
+        );
+        expect(
+          find.descendant(
+            of: find.byType(AdminSaaSToolbar),
+            matching: find.text('Draft'),
+          ),
+          findsOneWidget,
+        );
 
         // Active tab hides expired & archived jobs by default.
         expect(find.text('Mobile App Engineer'), findsOneWidget);
@@ -332,6 +347,7 @@ void main() {
         expect(find.text('Legacy IT Support'), findsNothing);
 
         // Switch via AdminSaaSTabs to Archived then All.
+        // Archived includes legacy expired rows until migrated.
         await tester.tap(
           find.descendant(
             of: find.byType(AdminSaaSTabs),
@@ -340,6 +356,7 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(find.text('Legacy IT Support'), findsOneWidget);
+        expect(find.text('Civil Site Lead'), findsOneWidget);
         expect(find.text('Mobile App Engineer'), findsNothing);
 
         await tester.tap(
@@ -435,6 +452,7 @@ void main() {
           },
         );
 
+        final pickedDeadline = DateTime(2026, 12, 15);
         await tester.pumpWidget(
           MaterialApp(
             home: Scaffold(
@@ -442,6 +460,7 @@ void main() {
                 service: service,
                 interestService: interestService,
                 engagementLoader: (jobs) async => jobs,
+                deadlinePicker: () async => pickedDeadline,
               ),
             ),
           ),
@@ -456,10 +475,13 @@ void main() {
         await tester.tap(find.text('Close'));
         await tester.pumpAndSettle();
 
-        // Open Post new job dialog & submit valid job.
+        // Open Post new job dialog & save as draft.
         await tester.tap(find.text('Post new job'));
         await tester.pumpAndSettle();
-        expect(find.text('Post new job'), findsWidgets);
+        expect(find.text('New job'), findsOneWidget);
+        expect(find.text('Publish'), findsOneWidget);
+        expect(find.text('Save draft'), findsOneWidget);
+        expect(find.text('Select deadline'), findsOneWidget);
 
         Future<void> fill(String label, String text) async {
           final field = find.widgetWithText(TextFormField, label);
@@ -470,8 +492,24 @@ void main() {
         await fill('Job title *', 'QA Automation Engineer');
         await fill('Company name *', 'Bukidnon Digital');
         await fill('Location *', 'CDO');
-        await fill('Salary range *', '55,000');
-        await fill('Description *', 'Lead automated Flutter test suites.');
+        await fill('Salary range *', '55000');
+        expect(find.text('55,000'), findsWidgets);
+
+        await tester.ensureVisible(find.byTooltip('Pick deadline'));
+        await tester.tap(find.byTooltip('Pick deadline'));
+        await tester.pumpAndSettle();
+        expect(find.text('Dec 15, 2026'), findsOneWidget);
+
+        final descriptionField = find.widgetWithText(
+          TextField,
+          'Describe the role. Use the toolbar for '
+          'formatting; links stay clickable.',
+        );
+        await tester.ensureVisible(descriptionField);
+        await tester.enterText(
+          descriptionField,
+          'Lead automated Flutter test suites.',
+        );
         await fill('Contact email *', 'careers@bukidnondigital.ph');
 
         await tester.tap(find.text('Save draft'));
@@ -479,14 +517,24 @@ void main() {
         expect(service.addedJobs.length, 1);
         expect(service.addedJobs.single.jobTitle, 'QA Automation Engineer');
         expect(service.addedJobs.single.status, 'draft');
+        expect(service.addedJobs.single.salaryRange, '55,000');
+        expect(
+          service.addedJobs.single.applicationDeadline,
+          pickedDeadline,
+        );
 
         Finder tab(String label) => find.descendant(
           of: find.byType(AdminSaaSTabs),
           matching: find.text(label),
         );
 
-        // Drafts are on the Draft tab (default view is Active).
-        await tester.tap(tab('Draft'));
+        // Drafts via Draft toolbar chip (default browse is Active).
+        await tester.tap(
+          find.descendant(
+            of: find.byType(AdminSaaSToolbar),
+            matching: find.textContaining('Draft'),
+          ),
+        );
         await tester.pumpAndSettle();
         expect(find.text('QA Automation Engineer'), findsOneWidget);
 

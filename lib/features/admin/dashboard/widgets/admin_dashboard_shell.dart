@@ -23,7 +23,6 @@ import 'package:alumni_system/features/auth/presentation/widgets/change_password
 import 'package:alumni_system/features/admin/profile/data/admin_profile_service.dart';
 import 'package:alumni_system/features/admin/profile/presentation/admin_profile_avatar.dart';
 import 'package:alumni_system/features/admin/profile/presentation/admin_profile_dialog.dart';
-import 'package:alumni_system/shared/widgets/user/portal_menu.dart';
 import 'package:alumni_system/shared/widgets/user/portal_theme.dart';
 import 'package:alumni_system/core/constants/ustp_colors.dart';
 import 'package:alumni_system/shared/widgets/admin/admin_density.dart';
@@ -37,6 +36,10 @@ const int _kChangePasswordCommand = -1;
 /// Below this viewport width the inline search field is replaced by an icon
 /// that opens the existing command palette.
 const double _kSearchIconBreakpoint = 480;
+
+/// Soft-hide for the header search bar and Ctrl/⌘ K palette. Flip to `true`
+/// to show them again; builders and shortcuts stay in this file.
+const bool _kAdminSearchUiEnabled = false;
 
 const List<String> _kChangePasswordKeywords = [
   'password',
@@ -1205,6 +1208,7 @@ class _AdminDashboardTopHeaderState extends State<AdminDashboardTopHeader> {
   }
 
   bool _handleGlobalKey(KeyEvent event) {
+    if (!_kAdminSearchUiEnabled) return false;
     if (event is! KeyDownEvent || event.logicalKey != LogicalKeyboardKey.keyK) {
       return false;
     }
@@ -2769,11 +2773,13 @@ class _AdminDashboardTopHeaderState extends State<AdminDashboardTopHeader> {
                 ],
                 const Spacer(),
                 const SizedBox(width: 12),
-                if (searchAsIcon)
-                  _buildSearchButton()
-                else
-                  _buildSearchField(width: searchWidth, compact: compact),
-                SizedBox(width: _AdminChrome.controlGap),
+                if (_kAdminSearchUiEnabled) ...[
+                  if (searchAsIcon)
+                    _buildSearchButton()
+                  else
+                    _buildSearchField(width: searchWidth, compact: compact),
+                  SizedBox(width: _AdminChrome.controlGap),
+                ],
                 _buildQuickActionsButton(showLabel: !compact),
                 SizedBox(width: _AdminChrome.controlGap),
                 _buildNotificationBell(),
@@ -3370,11 +3376,6 @@ class _AdminDashboardTopHeaderState extends State<AdminDashboardTopHeader> {
         label: 'Change password',
         icon: Icons.lock_outline,
       ),
-      _adminAccountMenuItem(
-        value: 'help',
-        label: 'Help',
-        icon: Icons.help_outline,
-      ),
       const PopupMenuDivider(),
       _adminAccountMenuItem(
         value: 'logout',
@@ -3392,8 +3393,6 @@ class _AdminDashboardTopHeaderState extends State<AdminDashboardTopHeader> {
         _showEditProfile();
       case 'password':
         _showChangePasswordDialog();
-      case 'help':
-        _showHelp();
       case 'logout':
         widget.onLogout?.call();
     }
@@ -3425,31 +3424,6 @@ class _AdminDashboardTopHeaderState extends State<AdminDashboardTopHeader> {
     );
     if (!mounted || saved != true) return;
     showAuthFeedback(context, 'Profile updated.', error: false);
-  }
-
-  Future<void> _showHelp() async {
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: Colors.white,
-        surfaceTintColor: Colors.transparent,
-        shape: PortalMenu.dialogShape,
-        title: const Text('Help & support', style: PortalTheme.pageTitle),
-        content: const Text(
-          'Use the search bar (Ctrl/⌘ K) to jump to any page or action. '
-          'For assistance with the Alumni Portal, contact your system '
-          'administrator.',
-          style: PortalTheme.bodySecondary,
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            style: PortalTheme.ghostButton(dense: true),
-            child: const Text('Close'),
-          ),
-        ],
-      ),
-    );
   }
 }
 

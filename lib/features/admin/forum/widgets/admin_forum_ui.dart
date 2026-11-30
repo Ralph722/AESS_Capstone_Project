@@ -36,6 +36,44 @@ abstract final class AdminForumTheme {
 
   static BoxDecoration surfaceCard({bool hovered = false}) =>
       AdminDirectoryTheme.surfaceCard(hovered: hovered);
+
+  static InputDecoration fieldDecoration({
+    required String label,
+    String? hint,
+    bool alignLabelWithHint = false,
+    String? counterText,
+  }) {
+    return InputDecoration(
+      isDense: true,
+      labelText: label,
+      hintText: hint,
+      alignLabelWithHint: alignLabelWithHint,
+      counterText: counterText,
+      filled: true,
+      fillColor: AdminColors.card,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(AdminSurfaces.radiusSm),
+        borderSide: const BorderSide(color: AdminColors.border),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(AdminSurfaces.radiusSm),
+        borderSide: const BorderSide(color: AdminColors.border),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(AdminSurfaces.radiusSm),
+        borderSide: const BorderSide(color: AdminColors.primary, width: 1.5),
+      ),
+      errorBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(AdminSurfaces.radiusSm),
+        borderSide: const BorderSide(color: AdminColors.danger),
+      ),
+      focusedErrorBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(AdminSurfaces.radiusSm),
+        borderSide: const BorderSide(color: AdminColors.danger, width: 1.5),
+      ),
+    );
+  }
 }
 
 /// Maps technical exceptions to concise admin-facing messages.
@@ -424,12 +462,18 @@ class _AdminForumTopicCardState extends State<AdminForumTopicCard> {
         ),
         const SizedBox(height: 5),
         AdminForumTopicStatusBadges(topic: t),
-        if (t.isAnnouncement ||
-            t.isPinned ||
-            t.isLocked ||
-            t.isSolved ||
-            t.needsResponse)
+        if (t.tags.isNotEmpty) ...[
           const SizedBox(height: 5),
+          Wrap(
+            spacing: 6,
+            runSpacing: 4,
+            children: t.tags
+                .take(4)
+                .map((tag) => AdminForumTagChip(label: tag.label))
+                .toList(),
+          ),
+        ],
+        const SizedBox(height: 5),
         Text(
           _authorMeta(t),
           maxLines: 1,
@@ -445,17 +489,6 @@ class _AdminForumTopicCardState extends State<AdminForumTopicCard> {
               _metaItem(Icons.chat_bubble_outline_rounded, _engagementLine(t)),
               _metaItem(Icons.schedule_outlined, _activityText(t)),
             ],
-          ),
-        ],
-        if (t.tags.isNotEmpty) ...[
-          const SizedBox(height: 6),
-          Wrap(
-            spacing: 6,
-            runSpacing: 4,
-            children: t.tags
-                .take(3)
-                .map((tag) => _AdminTagChip(label: tag.label))
-                .toList(),
           ),
         ],
       ],
@@ -519,26 +552,223 @@ class _AdminForumTopicCardState extends State<AdminForumTopicCard> {
   }
 }
 
-class _AdminTagChip extends StatelessWidget {
-  const _AdminTagChip({required this.label});
+/// Dense tag chip for admin list cards and topic detail.
+class AdminForumTagChip extends StatelessWidget {
+  const AdminForumTagChip({
+    super.key,
+    required this.label,
+    this.selected = false,
+    this.onTap,
+  });
 
   final String label;
+  final bool selected;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+    final chip = Container(
+      padding: EdgeInsets.symmetric(
+        horizontal: onTap != null ? 10 : 7,
+        vertical: onTap != null ? 6 : 2,
+      ),
       decoration: BoxDecoration(
-        color: AdminColors.surface,
+        color: selected ? AdminColors.primaryTint : AdminColors.surface,
         borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: AdminColors.border),
+        border: Border.all(
+          color: selected
+              ? AdminColors.primary.withValues(alpha: 0.35)
+              : AdminColors.border,
+        ),
       ),
       child: Text(
         label,
-        style: const TextStyle(
-          fontSize: 11,
-          fontWeight: FontWeight.w500,
-          color: AdminColors.textSecondary,
+        style: TextStyle(
+          fontSize: onTap != null ? 12.5 : 11,
+          fontWeight: FontWeight.w600,
+          color: selected ? AdminColors.primary : AdminColors.textSecondary,
+        ),
+      ),
+    );
+    if (onTap == null) return chip;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(6),
+        child: chip,
+      ),
+    );
+  }
+}
+
+/// Admin-styled poll options with optional voting (matches alumni behavior).
+class AdminForumPollCard extends StatelessWidget {
+  const AdminForumPollCard({
+    super.key,
+    required this.summary,
+    required this.onVote,
+    this.enabled = true,
+    this.voting = false,
+  });
+
+  final ForumPollSummary summary;
+  final ValueChanged<String> onVote;
+  final bool enabled;
+  final bool voting;
+
+  @override
+  Widget build(BuildContext context) {
+    final showResults = summary.showResults;
+    final footer = !showResults
+        ? 'Tap an option to vote. You can change your vote later.'
+        : summary.hasVoted
+        ? (summary.total == 1
+              ? '1 vote · Tap another option to change'
+              : '${summary.total} votes · Tap another option to change')
+        : (summary.total == 1
+              ? '1 vote · Tap an option to vote'
+              : '${summary.total} votes · Tap an option to vote');
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+      decoration: BoxDecoration(
+        color: AdminColors.surface,
+        borderRadius: BorderRadius.circular(AdminSurfaces.radiusMd),
+        border: Border.all(color: AdminColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'POLL',
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.4,
+              color: AdminColors.textSecondary,
+            ),
+          ),
+          const SizedBox(height: 12),
+          for (var i = 0; i < summary.options.length; i++) ...[
+            if (i > 0) const SizedBox(height: 8),
+            _AdminPollOptionTile(
+              option: summary.options[i],
+              selected: summary.myOptionId == summary.options[i].id,
+              showResults: showResults,
+              percent: summary.percentFor(summary.options[i].id),
+              total: summary.total,
+              enabled: enabled && !voting,
+              onTap: () => onVote(summary.options[i].id),
+            ),
+          ],
+          const SizedBox(height: 10),
+          Text(
+            footer,
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: AdminColors.textSecondary,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AdminPollOptionTile extends StatelessWidget {
+  const _AdminPollOptionTile({
+    required this.option,
+    required this.selected,
+    required this.showResults,
+    required this.percent,
+    required this.total,
+    required this.enabled,
+    required this.onTap,
+  });
+
+  final ForumPollOption option;
+  final bool selected;
+  final bool showResults;
+  final double percent;
+  final int total;
+  final bool enabled;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final pctLabel = total <= 0 ? '0%' : '${(percent * 100).round()}%';
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: enabled ? onTap : null,
+        borderRadius: BorderRadius.circular(AdminSurfaces.radiusSm),
+        child: Ink(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(AdminSurfaces.radiusSm),
+            border: Border.all(
+              color: selected
+                  ? AdminColors.primary
+                  : AdminColors.border,
+              width: selected ? 1.5 : 1,
+            ),
+            color: selected
+                ? AdminColors.primaryTint
+                : AdminColors.card,
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(AdminSurfaces.radiusSm - 1),
+            child: Stack(
+              children: [
+                if (showResults)
+                  Positioned.fill(
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: FractionallySizedBox(
+                        widthFactor: percent.clamp(0.0, 1.0),
+                        child: ColoredBox(
+                          color: AdminColors.primary.withValues(
+                            alpha: selected ? 0.16 : 0.08,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 11,
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          option.label,
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight:
+                                selected ? FontWeight.w700 : FontWeight.w600,
+                            color: AdminColors.textPrimary,
+                          ),
+                        ),
+                      ),
+                      if (showResults)
+                        Text(
+                          pctLabel,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w800,
+                            color: AdminColors.primary,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );

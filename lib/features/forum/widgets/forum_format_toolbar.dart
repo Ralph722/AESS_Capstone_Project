@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'package:alumni_system/core/utils/safe_external_link.dart';
 import 'package:alumni_system/features/forum/widgets/forum_rich_text_controller.dart';
+import 'package:alumni_system/shared/widgets/admin/admin_theme.dart';
 import 'package:alumni_system/shared/widgets/user/portal_theme.dart';
 
 /// Bold / italic / list / quote / link buttons for a field driven by a
@@ -12,26 +13,45 @@ class ForumFormatToolbar extends StatelessWidget {
     required this.controller,
     this.focusNode,
     this.enabled = true,
+    this.fullWidth = false,
+    this.borderRadius,
+    this.adminStyle = false,
   });
 
   final ForumRichTextController controller;
   final FocusNode? focusNode;
   final bool enabled;
 
+  /// Stretch to the parent width (matches a full-width text field below).
+  final bool fullWidth;
+
+  /// Defaults to [PortalTheme.radiusMd] (or admin radius when [adminStyle]).
+  final double? borderRadius;
+
+  /// Use admin portal colors instead of alumni portal chrome.
+  final bool adminStyle;
+
   static final _bullet = RegExp(r'^\s*[-*•]\s+');
   static final _numbered = RegExp(r'^\s*\d{1,3}[.)]\s+');
   static final _quote = RegExp(r'^\s*>\s?');
 
+  Color get _fg => adminStyle ? AdminColors.primary : PortalTheme.navy;
+  Color get _bg => adminStyle ? AdminColors.surface : PortalTheme.surfaceMuted;
+  Color get _border => adminStyle ? AdminColors.border : PortalTheme.border;
+
   @override
   Widget build(BuildContext context) {
+    final radius = borderRadius ??
+        (adminStyle ? AdminSurfaces.radiusSm : PortalTheme.radiusMd);
     return TextFieldTapRegion(
       child: ExcludeFocus(
         child: Container(
+          width: fullWidth ? double.infinity : null,
           padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
           decoration: BoxDecoration(
-            color: PortalTheme.surfaceMuted,
-            borderRadius: BorderRadius.circular(PortalTheme.radiusMd),
-            border: Border.all(color: PortalTheme.border),
+            color: _bg,
+            borderRadius: BorderRadius.circular(radius),
+            border: Border.all(color: _border),
           ),
           child: ListenableBuilder(
             listenable: controller,
@@ -92,10 +112,8 @@ class ForumFormatToolbar extends StatelessWidget {
       isSelected: active,
       icon: Icon(icon, size: 20),
       style: IconButton.styleFrom(
-        foregroundColor: PortalTheme.navy,
-        backgroundColor: active
-            ? PortalTheme.navy.withValues(alpha: 0.12)
-            : null,
+        foregroundColor: _fg,
+        backgroundColor: active ? _fg.withValues(alpha: 0.12) : null,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
         visualDensity: VisualDensity.compact,
         minimumSize: const Size(36, 36),
@@ -108,7 +126,7 @@ class ForumFormatToolbar extends StatelessWidget {
     width: 1,
     height: 20,
     margin: const EdgeInsets.symmetric(horizontal: 4),
-    color: PortalTheme.border,
+    color: _border,
   );
 
   TextSelection get _selection {

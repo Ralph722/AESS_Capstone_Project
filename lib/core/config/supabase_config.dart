@@ -90,7 +90,8 @@ class SupabaseConfig {
 
   static String? labelFor(String url, String environment) {
     if (projectRefOf(url) == liveProjectRef) return null;
-    return environment == 'demo' ? 'DEMO DATA' : 'NOT LIVE';
+    if (environment == 'demo') return null;
+    return 'NOT LIVE';
   }
 
   static String get liveProjectRef => projectRefOf(SupabaseDefaults.url);

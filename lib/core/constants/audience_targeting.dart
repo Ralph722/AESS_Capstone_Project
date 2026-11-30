@@ -29,10 +29,17 @@ class AudienceTargeting {
   }
 
   /// Expands stored targets (may include `2020-2027` tokens).
+  /// Invalid legacy tokens are kept as opaque labels so UI never crashes.
   static List<String> expandBatchYearTargets(List<String> raw) {
     final years = <String>{};
     for (final item in raw) {
-      years.addAll(_parseBatchYearToken(item.trim()));
+      final token = item.trim();
+      if (token.isEmpty) continue;
+      try {
+        years.addAll(_parseBatchYearToken(token));
+      } on FormatException {
+        years.add(token);
+      }
     }
     return years.toList()..sort();
   }
@@ -92,6 +99,24 @@ class AudienceTargeting {
       return '${ints.first}-${ints.last}';
     }
     return ints.join(', ');
+  }
+
+  /// First 4-digit year in free text, or null.
+  static String? yearDigitsFrom(String? raw) {
+    final m = RegExp(r'\d{4}').firstMatch((raw ?? '').trim());
+    return m?.group(0);
+  }
+
+  /// Empty [targetBatchYears] means all batches.
+  static bool matchesBatchYears({
+    required List<String> targetBatchYears,
+    required String? yearDigits,
+  }) {
+    final expanded = expandBatchYearTargets(targetBatchYears);
+    if (expanded.isEmpty) return true;
+    final year = (yearDigits ?? '').trim();
+    if (year.isEmpty) return false;
+    return expanded.contains(year);
   }
 
   static bool matches({

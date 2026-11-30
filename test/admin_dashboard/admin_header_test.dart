@@ -62,15 +62,12 @@ void main() {
     expect(find.text('Dashboard'), findsNothing);
   });
 
-  testWidgets('search sits in the right-hand control group', (tester) async {
+  testWidgets('header search is soft-hidden for now', (tester) async {
     await _pumpHeader(tester, selected: 2);
 
-    final search = find.byType(TextField);
-    expect(tester.getSize(search).width, 320);
-    expect(
-      tester.getTopRight(search).dx,
-      lessThan(tester.getTopLeft(find.byTooltip('Account')).dx),
-    );
+    expect(find.byType(TextField), findsNothing);
+    expect(find.text('Search pages, sections…'), findsNothing);
+    expect(find.byTooltip('Search pages and actions'), findsNothing);
   });
 
   testWidgets('account chip follows profile changes', (tester) async {
@@ -91,9 +88,10 @@ void main() {
     await tester.tap(find.byTooltip('Account'));
     await tester.pumpAndSettle();
     expect(find.text('ana@ustp.edu.ph'), findsOneWidget);
-    for (final label in ['Edit profile', 'Change password', 'Help', 'Logout']) {
+    for (final label in ['Edit profile', 'Change password', 'Logout']) {
       expect(find.text(label), findsOneWidget);
     }
+    expect(find.text('Help'), findsNothing);
 
     await tester.tap(find.text('Logout'));
     await tester.pumpAndSettle();

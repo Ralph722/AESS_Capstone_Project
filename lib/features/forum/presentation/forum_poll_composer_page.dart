@@ -6,6 +6,7 @@ import 'package:alumni_system/features/alumni/profile/data/user_profile_service.
 import 'package:alumni_system/features/forum/data/forum_content_moderation_service.dart';
 import 'package:alumni_system/features/forum/data/forum_service.dart';
 import 'package:alumni_system/features/forum/models/forum_model.dart';
+import 'package:alumni_system/features/admin/forum/widgets/admin_forum_ui.dart';
 import 'package:alumni_system/features/forum/widgets/forum_moderation_dialog.dart';
 import 'package:alumni_system/features/forum/widgets/forum_ui.dart';
 import 'package:alumni_system/shared/widgets/admin/admin_buttons.dart';
@@ -185,45 +186,41 @@ class _ForumPollComposerPageState extends State<ForumPollComposerPage> {
     bool alignHint = false,
     String? counterText,
   }) {
+    if (widget.asSidePanel) {
+      return AdminForumTheme.fieldDecoration(
+        label: label,
+        hint: hint,
+        alignLabelWithHint: alignHint,
+        counterText: counterText,
+      );
+    }
     return InputDecoration(
       labelText: label,
       hintText: hint,
       alignLabelWithHint: alignHint,
       counterText: counterText,
       filled: true,
-      fillColor: widget.asSidePanel ? AdminColors.surface : PortalTheme.pageBg,
+      fillColor: PortalTheme.pageBg,
       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(PortalTheme.radiusLg),
-        borderSide: BorderSide(
-          color: widget.asSidePanel ? AdminColors.border : PortalTheme.border,
-        ),
+        borderSide: const BorderSide(color: PortalTheme.border),
       ),
       enabledBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(PortalTheme.radiusLg),
-        borderSide: BorderSide(
-          color: widget.asSidePanel ? AdminColors.border : PortalTheme.border,
-        ),
+        borderSide: const BorderSide(color: PortalTheme.border),
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(PortalTheme.radiusLg),
-        borderSide: BorderSide(
-          color: widget.asSidePanel ? AdminColors.primary : PortalTheme.navy,
-          width: 1.4,
-        ),
+        borderSide: const BorderSide(color: PortalTheme.navy, width: 1.4),
       ),
       errorBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(PortalTheme.radiusLg),
-        borderSide: BorderSide(
-          color: widget.asSidePanel ? AdminColors.danger : PortalTheme.danger,
-        ),
+        borderSide: const BorderSide(color: PortalTheme.danger),
       ),
       focusedErrorBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(PortalTheme.radiusLg),
-        borderSide: BorderSide(
-          color: widget.asSidePanel ? AdminColors.danger : PortalTheme.danger,
-          width: 1.4,
-        ),
+        borderSide: const BorderSide(color: PortalTheme.danger, width: 1.4),
       ),
     );
   }
@@ -293,14 +290,21 @@ class _ForumPollComposerPageState extends State<ForumPollComposerPage> {
   }
 
   Widget _tipBanner() {
-    final navy = widget.asSidePanel ? AdminColors.primary : PortalTheme.navy;
-    final bg = navy.withValues(alpha: 0.07);
+    final admin = widget.asSidePanel;
+    final navy = admin ? AdminColors.primary : PortalTheme.navy;
+    final bg = admin ? AdminColors.primaryTint : navy.withValues(alpha: 0.07);
     return Container(
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
       decoration: BoxDecoration(
         color: bg,
-        borderRadius: BorderRadius.circular(PortalTheme.radiusXl),
-        border: Border.all(color: navy.withValues(alpha: 0.12)),
+        borderRadius: BorderRadius.circular(
+          admin ? AdminSurfaces.radiusMd : PortalTheme.radiusXl,
+        ),
+        border: Border.all(
+          color: admin
+              ? AdminColors.primary.withValues(alpha: 0.16)
+              : navy.withValues(alpha: 0.12),
+        ),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -309,8 +313,10 @@ class _ForumPollComposerPageState extends State<ForumPollComposerPage> {
             width: 36,
             height: 36,
             decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.85),
-              borderRadius: BorderRadius.circular(PortalTheme.radiusMd),
+              color: admin ? AdminColors.card : Colors.white.withValues(alpha: 0.85),
+              borderRadius: BorderRadius.circular(
+                admin ? AdminSurfaces.radiusSm : PortalTheme.radiusMd,
+              ),
             ),
             child: Icon(Icons.bar_chart_rounded, size: 20, color: navy),
           ),
@@ -321,19 +327,31 @@ class _ForumPollComposerPageState extends State<ForumPollComposerPage> {
               children: [
                 Text(
                   'Community pulse',
-                  style: PortalTheme.cardTitle.copyWith(
-                    fontSize: 14,
-                    color: navy,
-                  ),
+                  style: admin
+                      ? const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          color: AdminColors.textPrimary,
+                        )
+                      : PortalTheme.cardTitle.copyWith(
+                          fontSize: 14,
+                          color: navy,
+                        ),
                 ),
                 const SizedBox(height: 4),
                 Text(
                   'Ask one short question with 2–4 choices. '
                   'This is a Community poll — not a system survey.',
-                  style: PortalTheme.bodySecondary.copyWith(
-                    fontSize: 13,
-                    height: 1.4,
-                  ),
+                  style: admin
+                      ? const TextStyle(
+                          fontSize: 13,
+                          height: 1.4,
+                          color: AdminColors.textSecondary,
+                        )
+                      : PortalTheme.bodySecondary.copyWith(
+                          fontSize: 13,
+                          height: 1.4,
+                        ),
                 ),
               ],
             ),
@@ -348,33 +366,57 @@ class _ForumPollComposerPageState extends State<ForumPollComposerPage> {
     String? subtitle,
     required List<Widget> children,
   }) {
+    final admin = widget.asSidePanel;
+    final content = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title,
+          style: admin
+              ? const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                  color: AdminColors.textPrimary,
+                )
+              : PortalTheme.cardTitle.copyWith(
+                  color: PortalTheme.navy,
+                  fontSize: 15,
+                ),
+        ),
+        if (subtitle != null) ...[
+          const SizedBox(height: 4),
+          Text(
+            subtitle,
+            style: admin
+                ? const TextStyle(
+                    fontSize: 12.5,
+                    height: 1.35,
+                    color: AdminColors.textSecondary,
+                  )
+                : PortalTheme.caption.copyWith(height: 1.35),
+          ),
+        ],
+        const SizedBox(height: 14),
+        ...children,
+      ],
+    );
+    if (admin) {
+      return Container(
+        width: double.infinity,
+        padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+        decoration: BoxDecoration(
+          color: AdminColors.surface,
+          borderRadius: BorderRadius.circular(AdminSurfaces.radiusMd),
+          border: Border.all(color: AdminColors.border),
+        ),
+        child: content,
+      );
+    }
     return PortalCardShell(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
       borderRadius: BorderRadius.circular(PortalTheme.radius2xl),
-      elevation: widget.asSidePanel ? 0 : 0.75,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            title,
-            style: PortalTheme.cardTitle.copyWith(
-              color: widget.asSidePanel
-                  ? AdminColors.textPrimary
-                  : PortalTheme.navy,
-              fontSize: 15,
-            ),
-          ),
-          if (subtitle != null) ...[
-            const SizedBox(height: 4),
-            Text(
-              subtitle,
-              style: PortalTheme.caption.copyWith(height: 1.35),
-            ),
-          ],
-          const SizedBox(height: 14),
-          ...children,
-        ],
-      ),
+      elevation: 0.75,
+      child: content,
     );
   }
 
@@ -431,7 +473,12 @@ class _ForumPollComposerPageState extends State<ForumPollComposerPage> {
                   _addOption();
                 }
               },
-              style: PortalTheme.body,
+              style: widget.asSidePanel
+                  ? const TextStyle(
+                      fontSize: 14,
+                      color: AdminColors.textPrimary,
+                    )
+                  : PortalTheme.body,
               decoration: _fieldDecoration(
                 label: 'Option ${index + 1}',
                 hint: index == 0
@@ -473,12 +520,19 @@ class _ForumPollComposerPageState extends State<ForumPollComposerPage> {
   }
 
   Widget _visibilityPicker() {
+    final admin = widget.asSidePanel;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
           _visibilityDescription,
-          style: PortalTheme.caption.copyWith(height: 1.35),
+          style: admin
+              ? const TextStyle(
+                  fontSize: 12.5,
+                  height: 1.35,
+                  color: AdminColors.textSecondary,
+                )
+              : PortalTheme.caption.copyWith(height: 1.35),
         ),
         const SizedBox(height: 10),
         Wrap(
@@ -490,11 +544,17 @@ class _ForumPollComposerPageState extends State<ForumPollComposerPage> {
                 opacity: _visibilityEnabled(option) ? 1 : 0.45,
                 child: IgnorePointer(
                   ignoring: _busy || !_visibilityEnabled(option),
-                  child: ForumTagChip(
-                    label: option.shortLabel,
-                    selected: _visibility == option,
-                    onTap: () => setState(() => _visibility = option),
-                  ),
+                  child: admin
+                      ? AdminForumTagChip(
+                          label: option.shortLabel,
+                          selected: _visibility == option,
+                          onTap: () => setState(() => _visibility = option),
+                        )
+                      : ForumTagChip(
+                          label: option.shortLabel,
+                          selected: _visibility == option,
+                          onTap: () => setState(() => _visibility = option),
+                        ),
                 ),
               ),
           ],
@@ -528,10 +588,16 @@ class _ForumPollComposerPageState extends State<ForumPollComposerPage> {
                 enabled: !_busy,
                 textCapitalization: TextCapitalization.sentences,
                 textInputAction: TextInputAction.next,
-                style: PortalTheme.body.copyWith(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                ),
+                style: widget.asSidePanel
+                    ? const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                        color: AdminColors.textPrimary,
+                      )
+                    : PortalTheme.body.copyWith(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                      ),
                 decoration: _fieldDecoration(
                   label: 'Question',
                   hint: 'What should we ask the community?',
@@ -552,7 +618,12 @@ class _ForumPollComposerPageState extends State<ForumPollComposerPage> {
                 maxLines: 3,
                 enabled: !_busy,
                 textCapitalization: TextCapitalization.sentences,
-                style: PortalTheme.body,
+                style: widget.asSidePanel
+                    ? const TextStyle(
+                        fontSize: 14,
+                        color: AdminColors.textPrimary,
+                      )
+                    : PortalTheme.body,
                 decoration: _fieldDecoration(
                   label: 'Details (optional)',
                   hint: 'Add context if it helps',

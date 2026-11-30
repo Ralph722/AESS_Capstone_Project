@@ -1,9 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
-import 'package:alumni_system/core/utils/csv_safe.dart';
-import 'package:alumni_system/core/utils/web_file_download.dart';
 import 'package:intl/intl.dart';
 import 'package:alumni_system/features/forum/models/forum_model.dart';
 import 'package:alumni_system/features/forum/models/forum_filters.dart';
@@ -322,11 +319,6 @@ class _AdminForumScreenState extends State<AdminForumScreen>
         label: 'Share link…',
         icon: Icons.share_outlined,
       ),
-      adminForumMenuItem(
-        value: 'copy',
-        label: 'Copy link',
-        icon: Icons.link_rounded,
-      ),
       const PopupMenuDivider(height: 8),
       adminForumMenuItem(
         value: 'lock',
@@ -338,12 +330,6 @@ class _AdminForumScreenState extends State<AdminForumScreen>
         label: topic.isPinned ? 'Unpin' : 'Pin to top',
         icon: Icons.push_pin_outlined,
       ),
-      if (!topic.isAnnouncement)
-        adminForumMenuItem(
-          value: 'solved',
-          label: topic.isSolved ? 'Mark unsolved' : 'Mark solved',
-          icon: Icons.check_circle_outline,
-        ),
       const PopupMenuDivider(height: 8),
       adminForumMenuItem(
         value: 'delete',
@@ -364,10 +350,6 @@ class _AdminForumScreenState extends State<AdminForumScreen>
         context,
         ShareableContent.fromTopic(topic),
       );
-      return;
-    }
-    if (value == 'copy') {
-      await copyForumTopicLink(context, topic.id);
       return;
     }
 
@@ -413,26 +395,6 @@ class _AdminForumScreenState extends State<AdminForumScreen>
       } catch (e) {
         _showSnack(
           forumFriendlyError(e, 'Could not update pin status.'),
-          isError: true,
-        );
-      } finally {
-        if (mounted) setState(() => _busyTopicIds.remove(topic.id));
-      }
-      return;
-    }
-
-    if (value == 'solved') {
-      if (topic.isAnnouncement) return;
-      setState(() => _busyTopicIds.add(topic.id));
-      try {
-        await _forumService.setTopicSolved(topic.id, !topic.isSolved);
-        _showSnack(
-          topic.isSolved ? 'Marked as unsolved' : 'Marked as solved',
-        );
-        await _refresh(silent: true);
-      } catch (e) {
-        _showSnack(
-          forumFriendlyError(e, 'Could not update solved status.'),
           isError: true,
         );
       } finally {
@@ -497,53 +459,22 @@ class _AdminForumScreenState extends State<AdminForumScreen>
     }
   }
 
-  String _buildCsvContent(List<ForumTopic> items) {
-    final buf = StringBuffer();
-    buf.writeln(
-      'Title,Author,Program,Batch,Replies,Pinned,Locked,Solved,Announcement,Tags,Created',
-    );
-    for (final t in items) {
-      const esc = CsvSafe.cell;
-      buf.writeln(
-        [
-          esc(t.title),
-          esc(t.authorName),
-          esc(t.authorProgram),
-          esc(t.authorBatch),
-          t.replyCount,
-          t.isPinned ? 'Yes' : 'No',
-          t.isLocked ? 'Yes' : 'No',
-          t.isSolved ? 'Yes' : 'No',
-          t.isAnnouncement ? 'Yes' : 'No',
-          esc(t.tags.map((e) => e.label).join('; ')),
-          DateFormat('yyyy-MM-dd').format(t.createdAt),
-        ].join(','),
-      );
-    }
-    return buf.toString();
-  }
-
-  Future<void> _exportCsv() async {
-    final items = _visibleTopics;
-    final csv = _buildCsvContent(items);
-    if (!mounted) return;
-    await showAdminDialogSurface<void>(
+  Future<void> _showCreateChooser() async {
+    final choice = await showAdminDialogSurface<_ForumCreateChoice>(
       context: context,
-      maxWidth: 580,
-      child: _ForumCsvExportDialog(
-        csvContent: csv,
-        topicCount: items.length,
-      ),
+      maxWidth: 440,
+      child: const _ForumCreateChooserDialog(),
     );
+    if (!mounted || choice == null) return;
+    switch (choice) {
+      case _ForumCreateChoice.post:
+        await _createPost();
+      case _ForumCreateChoice.poll:
+        await _createPoll();
+    }
   }
 
-  Future<void> _newPoll() async {
-    final id = await showAdminForumPollComposer(context);
-    if (!mounted || id == null) return;
-    await _refresh();
-  }
-
-  Future<void> _newAnnouncement() async {
+  Future<void> _createPost() async {
     final id = await showAdminForumComposer(
       context: context,
       initialAsAnnouncement: true,
@@ -552,6 +483,12 @@ class _AdminForumScreenState extends State<AdminForumScreen>
       await _refresh();
       if (mounted) _openTopic(id);
     }
+  }
+
+  Future<void> _createPoll() async {
+    final id = await showAdminForumPollComposer(context);
+    if (!mounted || id == null) return;
+    await _refresh();
   }
 
   List<ForumTopic> get _visibleTopics {
@@ -653,23 +590,10 @@ class _AdminForumScreenState extends State<AdminForumScreen>
           actions: _mode == _AdminForumMode.discussions
               ? [
                   refreshButton,
-                  OutlinedButton.icon(
-                    onPressed:
-                        _visibleTopics.isEmpty || _loading ? null : _exportCsv,
-                    icon: const Icon(Icons.download_outlined, size: 17),
-                    label: const Text('Export'),
-                    style: AdminButtonStyles.outlined(),
-                  ),
-                  OutlinedButton.icon(
-                    onPressed: _loading ? null : _newPoll,
-                    icon: const Icon(Icons.bar_chart_rounded, size: 17),
-                    label: const Text('Create a poll'),
-                    style: AdminButtonStyles.outlined(),
-                  ),
                   FilledButton.icon(
-                    onPressed: _loading ? null : _newAnnouncement,
-                    icon: const Icon(Icons.campaign_outlined, size: 17),
-                    label: const Text('New announcement'),
+                    onPressed: _loading ? null : _showCreateChooser,
+                    icon: const Icon(Icons.add_rounded, size: 17),
+                    label: const Text('Create'),
                     style: AdminButtonStyles.filled(),
                   ),
                 ]
@@ -737,8 +661,10 @@ class _AdminForumScreenState extends State<AdminForumScreen>
           ),
         ),
         const SizedBox(height: AdminDensity.space2),
-        _buildMetrics(),
-        const SizedBox(height: AdminDensity.space2),
+        if (_mode != _AdminForumMode.jobOffers) ...[
+          _buildMetrics(),
+          const SizedBox(height: AdminDensity.space2),
+        ],
         if (_mode == _AdminForumMode.discussions) ...[
           _buildToolbar(),
           if (_error != null && hasDataInActiveTab) ...[
@@ -830,20 +756,6 @@ class _AdminForumScreenState extends State<AdminForumScreen>
             icon: Icons.check_circle_outline,
             color: AdminColors.success,
             tooltip: 'Resolved reports in the active filter',
-          ),
-        ],
-      );
-    }
-
-    if (_mode == _AdminForumMode.jobOffers) {
-      return AdminMetricRibbon(
-        items: [
-          AdminMetricRibbonItem(
-            label: 'Pending',
-            value: '${_jobOffers.length}',
-            icon: Icons.hourglass_top_rounded,
-            color: AdminColors.warning,
-            tooltip: 'Job offers awaiting review',
           ),
         ],
       );
@@ -1372,14 +1284,14 @@ class _AdminForumScreenState extends State<AdminForumScreen>
         icon: emptyCatalog ? Icons.forum_outlined : Icons.search_off_rounded,
         title: emptyCatalog ? 'No forum topics yet' : 'No matching discussions',
         message: emptyCatalog
-            ? 'Create an announcement or wait for alumni discussions.'
+            ? 'Create a post or poll, or wait for alumni discussions.'
             : 'Try clearing filters or searching with another keyword.',
         primaryAction: AdminStateAction(
-          label: emptyCatalog ? 'New announcement' : 'Clear filters',
+          label: emptyCatalog ? 'Create' : 'Clear filters',
           icon: emptyCatalog
-              ? Icons.campaign_outlined
+              ? Icons.add_rounded
               : Icons.filter_alt_off_outlined,
-          onPressed: emptyCatalog ? _newAnnouncement : _resetFilters,
+          onPressed: emptyCatalog ? _showCreateChooser : _resetFilters,
         ),
       );
     }
@@ -1405,18 +1317,13 @@ class _AdminForumScreenState extends State<AdminForumScreen>
   }
 }
 
-class _ForumCsvExportDialog extends StatelessWidget {
-  const _ForumCsvExportDialog({
-    required this.csvContent,
-    required this.topicCount,
-  });
+enum _ForumCreateChoice { post, poll }
 
-  final String csvContent;
-  final int topicCount;
+class _ForumCreateChooserDialog extends StatelessWidget {
+  const _ForumCreateChooserDialog();
 
   @override
   Widget build(BuildContext context) {
-    final canDownload = isWebFileDownloadSupported;
     return Padding(
       padding: AdminDialogStandards.defaultContentPadding,
       child: Column(
@@ -1424,78 +1331,116 @@ class _ForumCsvExportDialog extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           AdminModalHeader(
-            title: 'Export discussions CSV',
-            subtitle:
-                '$topicCount ${topicCount == 1 ? 'discussion' : 'discussions'} in the current view.',
-            icon: Icons.download_outlined,
+            title: 'Create',
+            subtitle: 'Choose what to publish to the alumni forum.',
+            icon: Icons.add_rounded,
             onClose: () => Navigator.pop(context),
           ),
-          const SizedBox(height: 14),
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxHeight: 280),
-            child: Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: AdminColors.surface,
-                borderRadius: BorderRadius.circular(AdminSurfaces.radiusSm),
-                border: Border.all(color: AdminColors.border),
-              ),
-              child: SingleChildScrollView(
-                child: SelectableText(
-                  csvContent,
-                  style: const TextStyle(
-                    fontFamily: 'monospace',
-                    fontSize: 11.5,
-                    color: AdminColors.textPrimary,
-                  ),
-                ),
-              ),
-            ),
-          ),
           const SizedBox(height: 16),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            alignment: WrapAlignment.end,
-            children: [
-              OutlinedButton(
-                onPressed: () => Navigator.pop(context),
-                style: AdminButtonStyles.outlined(),
-                child: const Text('Close'),
-              ),
-              OutlinedButton.icon(
-                onPressed: () async {
-                  await Clipboard.setData(ClipboardData(text: csvContent));
-                  if (!context.mounted) return;
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('CSV copied to clipboard')),
-                  );
-                },
-                style: canDownload
-                    ? AdminButtonStyles.outlined()
-                    : AdminButtonStyles.filled(),
-                icon: const Icon(Icons.copy_outlined, size: 16),
-                label: const Text('Copy CSV'),
-              ),
-              if (canDownload)
-                FilledButton.icon(
-                  onPressed: () {
-                    final stamp = DateFormat('yyyyMMdd_HHmm').format(
-                      DateTime.now(),
-                    );
-                    downloadTextOnWeb(
-                      content: csvContent,
-                      fileName: 'forum_discussions_$stamp.csv',
-                      mimeType: 'text/csv;charset=utf-8',
-                    );
-                  },
-                  style: AdminButtonStyles.filled(),
-                  icon: const Icon(Icons.download_outlined, size: 16),
-                  label: const Text('Download .csv'),
-                ),
-            ],
+          _ForumCreateChoiceTile(
+            icon: Icons.campaign_outlined,
+            title: 'Create a post',
+            subtitle: 'Announcement or discussion for the community',
+            onTap: () => Navigator.pop(context, _ForumCreateChoice.post),
+          ),
+          const SizedBox(height: 10),
+          _ForumCreateChoiceTile(
+            icon: Icons.bar_chart_rounded,
+            title: 'Create a poll',
+            subtitle: 'Ask alumni a question with multiple choices',
+            onTap: () => Navigator.pop(context, _ForumCreateChoice.poll),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _ForumCreateChoiceTile extends StatefulWidget {
+  const _ForumCreateChoiceTile({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  @override
+  State<_ForumCreateChoiceTile> createState() => _ForumCreateChoiceTileState();
+}
+
+class _ForumCreateChoiceTileState extends State<_ForumCreateChoiceTile> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: Material(
+        color: _hovered ? AdminColors.rowHover : AdminColors.surface,
+        borderRadius: BorderRadius.circular(AdminSurfaces.radiusMd),
+        child: InkWell(
+          onTap: widget.onTap,
+          borderRadius: BorderRadius.circular(AdminSurfaces.radiusMd),
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(AdminSurfaces.radiusMd),
+              border: Border.all(color: AdminColors.border),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: AdminColors.primaryTint,
+                    borderRadius: BorderRadius.circular(AdminSurfaces.radiusSm),
+                  ),
+                  child: Icon(
+                    widget.icon,
+                    size: 20,
+                    color: AdminColors.primary,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        widget.title,
+                        style: const TextStyle(
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w700,
+                          color: AdminColors.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        widget.subtitle,
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          color: AdminColors.textSecondary,
+                          height: 1.3,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const Icon(
+                  Icons.chevron_right_rounded,
+                  color: AdminColors.textMuted,
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

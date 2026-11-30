@@ -121,7 +121,7 @@ void main() {
 
     test('the label follows the actual project ref', () {
       expect(SupabaseConfig.labelFor('${SupabaseDefaults.url}/', ''), isNull);
-      expect(SupabaseConfig.labelFor(demoUrl, 'demo'), 'DEMO DATA');
+      expect(SupabaseConfig.labelFor(demoUrl, 'demo'), isNull);
       expect(SupabaseConfig.labelFor(demoUrl, ''), 'NOT LIVE');
       expect(SupabaseConfig.labelFor('http://localhost:54321', ''), 'NOT LIVE');
     });

@@ -15,16 +15,21 @@ import 'package:alumni_system/shared/widgets/admin/admin_surface.dart';
 import 'package:alumni_system/shared/widgets/admin/admin_theme.dart';
 
 /// Opens the announcement editor as a side panel (wide) or dialog (narrow).
+///
+/// When [discardEmptyOnClose] is true (new announcement flow), closing with an
+/// empty title and body deletes the unused draft instead of leaving it listed.
 Future<void> showAdminAnnouncementEditor({
   required BuildContext context,
   required String announcementId,
   required VoidCallback onChanged,
   AnnouncementService? service,
+  bool discardEmptyOnClose = false,
 }) {
   final child = AdminAnnouncementEditorPanel(
     announcementId: announcementId,
     onChanged: onChanged,
     service: service,
+    discardEmptyOnClose: discardEmptyOnClose,
   );
   if (adminIsWideSurface(context)) {
     return showAdminSidePanel<void>(
@@ -49,11 +54,13 @@ class AdminAnnouncementEditorPanel extends StatefulWidget {
     required this.announcementId,
     required this.onChanged,
     this.service,
+    this.discardEmptyOnClose = false,
   });
 
   final String announcementId;
   final VoidCallback onChanged;
   final AnnouncementService? service;
+  final bool discardEmptyOnClose;
 
   @override
   State<AdminAnnouncementEditorPanel> createState() =>
@@ -74,20 +81,23 @@ class _AdminAnnouncementEditorPanelState
   String? _batchInputError;
   String? _titleError;
   String? _bodyError;
-  bool _notifyInApp = true;
   bool _notifyEmail = false;
-  bool _notifyPush = true;
   bool _urgent = false;
   AnnouncementPriority _priority = AnnouncementPriority.normal;
   bool _isLoading = false;
   String? _loadError;
   bool _isSaving = false;
+  bool _isClosing = false;
 
   int? _audienceCount;
   bool _countingAudience = false;
   String? _audienceError;
   String? _lastAudienceKey;
   int _audienceRequestId = 0;
+
+  bool get _hasTypedContent =>
+      _titleController.text.trim().isNotEmpty ||
+      _bodyController.text.trim().isNotEmpty;
 
   @override
   void initState() {
@@ -162,9 +172,7 @@ class _AdminAnnouncementEditorPanelState
         _batchController.text = AudienceTargeting.formatBatchYearsForDisplay(
           _targetBatches,
         );
-        _notifyInApp = item.notifyInApp;
         _notifyEmail = item.notifyEmail;
-        _notifyPush = item.notifyPush;
         _urgent = item.urgent;
         _priority = item.priority;
       }
@@ -281,9 +289,9 @@ class _AdminAnnouncementEditorPanelState
       body: _bodyController.text.trim(),
       targetPrograms: _targetPrograms,
       targetBatchYears: _targetBatches,
-      notifyInApp: _notifyInApp,
+      notifyInApp: true,
       notifyEmail: _notifyEmail,
-      notifyPush: _notifyPush,
+      notifyPush: true,
       urgent: _urgent,
       priority: _priority,
     );
@@ -293,6 +301,38 @@ class _AdminAnnouncementEditorPanelState
     final updated = _draftFromFields();
     if (updated == null) return;
     await _service.updateAnnouncement(updated);
+  }
+
+  /// Close / cancel / barrier dismiss. New empty drafts are discarded; new
+  /// drafts with typed title or body are auto-saved before closing.
+  Future<void> _handleClose() async {
+    if (_isClosing || _isSaving) return;
+    _isClosing = true;
+    try {
+      final item = _item;
+      if (widget.discardEmptyOnClose &&
+          item != null &&
+          item.status == AnnouncementStatus.draft) {
+        if (!_hasTypedContent) {
+          try {
+            await _service.deleteAnnouncement(widget.announcementId);
+            widget.onChanged();
+          } catch (_) {
+            // Still close even if discard fails.
+          }
+        } else {
+          try {
+            await _persistDraft();
+            widget.onChanged();
+          } catch (_) {
+            // Keep the DB row; local fields may be out of date.
+          }
+        }
+      }
+      if (mounted) Navigator.of(context).pop();
+    } finally {
+      _isClosing = false;
+    }
   }
 
   Future<void> _save() async {
@@ -392,11 +432,17 @@ class _AdminAnnouncementEditorPanelState
     final item = _item;
     final allCoursesSelected =
         _targetPrograms.length == CourseConstants.courses.length;
-    return Material(
-      color: AdminColors.card,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        _handleClose();
+      },
+      child: Material(
+        color: AdminColors.card,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
           ValueListenableBuilder<TextEditingValue>(
             valueListenable: _titleController,
             builder: (context, value, _) {
@@ -410,8 +456,8 @@ class _AdminAnnouncementEditorPanelState
                 title: headerTitle,
                 status: item?.status,
                 priority: item?.priority ?? _priority,
-                urgent: _notifyInApp && _urgent,
-                onClose: _isSaving ? null : () => Navigator.pop(context),
+                urgent: _urgent,
+                onClose: (_isSaving || _isClosing) ? null : _handleClose,
               );
             },
           ),
@@ -665,29 +711,14 @@ class _AdminAnnouncementEditorPanelState
                             const SizedBox(height: AdminDensity.space2),
                             const Divider(height: 1, color: AdminColors.border),
                             const SizedBox(height: AdminDensity.space1),
-                            _DeliveryToggle(
-                              title: 'In-app notification',
-                              value: _notifyInApp,
-                              onChanged: (v) =>
-                                  setState(() => _notifyInApp = v),
-                            ),
-                            _DeliveryToggle(
-                              title: 'Phone / browser alert',
-                              subtitle:
-                                  'For alumni who allowed alerts on their device',
-                              value: _notifyInApp && _notifyPush,
-                              onChanged: _notifyInApp
-                                  ? (v) => setState(() => _notifyPush = v)
-                                  : null,
-                            ),
+                            // In-app + push alerts stay on by default and are
+                            // no longer shown as toggles in the editor.
                             _DeliveryToggle(
                               title: 'Mark as urgent',
                               subtitle:
                                   'Ignores alumni category settings and quiet hours',
-                              value: _notifyInApp && _urgent,
-                              onChanged: _notifyInApp
-                                  ? (v) => setState(() => _urgent = v)
-                                  : null,
+                              value: _urgent,
+                              onChanged: (v) => setState(() => _urgent = v),
                             ),
                             _DeliveryToggle(
                               title: 'Email notification',
@@ -707,16 +738,17 @@ class _AdminAnnouncementEditorPanelState
           ),
           _PanelFooter(
             canPublish: item?.status == AnnouncementStatus.draft,
-            busy: _isSaving || (_isLoading && item == null),
+            busy: _isSaving || _isClosing || (_isLoading && item == null),
             canSave: item != null,
             saveLabel: item?.status == AnnouncementStatus.published
                 ? 'Save changes'
                 : 'Save draft',
-            onClose: () => Navigator.pop(context),
+            onClose: _handleClose,
             onSave: _save,
             onPublish: _publish,
           ),
         ],
+      ),
       ),
     );
   }
@@ -790,7 +822,7 @@ class _PanelHeader extends StatelessWidget {
                     runSpacing: 4,
                     children: [
                       AnnouncementStatusChip(status: status!),
-                      if (priority != null)
+                      if (priority == AnnouncementPriority.important)
                         AnnouncementPriorityChip(priority: priority!),
                       if (urgent)
                         const AdminBadge.warning(

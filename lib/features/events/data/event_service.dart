@@ -5,6 +5,7 @@ import 'package:alumni_system/core/services/audit_events.dart';
 import 'package:alumni_system/core/services/audit_service.dart';
 import 'package:alumni_system/core/utils/local_id.dart';
 import 'package:alumni_system/features/events/models/event_agenda_item.dart';
+import 'package:alumni_system/features/events/models/event_display_status.dart';
 import 'package:alumni_system/features/events/models/event_model.dart';
 
 /// Events data access — Supabase only.
@@ -35,17 +36,10 @@ class EventService {
 
   Future<void> autoArchivePastEvents() async {
     try {
-      final now = DateTime.now();
-      final today = DateTime(now.year, now.month, now.day);
       final active = await _fetchActiveFromSupabase();
-
       for (final event in active) {
-        final eventDate = DateTime(
-          event.date.year,
-          event.date.month,
-          event.date.day,
-        );
-        if (eventDate.isBefore(today)) {
+        // Archive when the schedule is over (past day, or today past end).
+        if (isEventFinished(event)) {
           await updateEventStatus(event.id, 'Archived', audit: false);
         }
       }
@@ -87,10 +81,10 @@ class EventService {
 
   /// Columns needed by [AlumniEvent.fromSupabaseRow].
   static const eventSelectColumns =
-      'id, theme, batch_year, date, venue, status, comments_count, '
-      'start_time, end_time, description, created_at, cover_image_url, '
-      'category, capacity, registration_deadline, agenda, views_count, '
-      'cancelled, venue_latitude, venue_longitude';
+      'id, theme, batch_year, target_batch_years, date, venue, status, '
+      'comments_count, start_time, end_time, description, created_at, '
+      'cover_image_url, category, capacity, registration_deadline, agenda, '
+      'views_count, cancelled, venue_latitude, venue_longitude';
 
   Future<AlumniEvent?> getEventById(String eventId) async {
     final id = eventId.trim();
@@ -115,8 +109,43 @@ class EventService {
   }
 
   Future<List<AlumniEvent>> getEventsByBatchYear(String batchYear) async {
+    final year = batchYear.trim();
     final events = await getActiveEvents();
-    return events.where((e) => e.batchYear == batchYear).toList();
+    return events
+        .where(
+          (e) =>
+              e.targetBatchYears.contains(year) ||
+              e.batchYear == year ||
+              e.isVisibleToYear(year),
+        )
+        .toList();
+  }
+
+  /// Filters Active/upcoming lists for the signed-in alumnus batch.
+  static List<AlumniEvent> filterForAudience(
+    Iterable<AlumniEvent> events,
+    String? yearDigits,
+  ) =>
+      [
+        for (final e in events)
+          if (e.isVisibleToYear(yearDigits)) e,
+      ];
+
+  Future<String?> currentUserYearDigits() async {
+    final uid = _supabase.auth.currentUser?.id;
+    if (uid == null) return null;
+    try {
+      final row = await _supabase
+          .from('users')
+          .select('year_graduated')
+          .eq('id', uid)
+          .maybeSingle();
+      final raw = (row?['year_graduated'] as String?)?.trim() ?? '';
+      final m = RegExp(r'\d{4}').firstMatch(raw);
+      return m?.group(0);
+    } catch (_) {
+      return null;
+    }
   }
 
   Future<void> updateEventStatus(
@@ -256,6 +285,7 @@ class EventService {
       id: LocalId.generate(),
       theme: baseTheme.endsWith('(Copy)') ? baseTheme : '$baseTheme (Copy)',
       batchYear: source.batchYear,
+      targetBatchYears: List.of(source.targetBatchYears),
       date: source.date,
       venue: source.venue,
       status: 'Draft',
@@ -270,7 +300,11 @@ class EventService {
       registrationDeadline: source.registrationDeadline,
       agenda: [
         for (final item in source.agenda)
-          EventAgendaItem(time: item.time, title: item.title),
+          EventAgendaItem(
+            time: item.time,
+            endTime: item.endTime,
+            title: item.title,
+          ),
       ],
       viewsCount: 0,
       cancelled: false,

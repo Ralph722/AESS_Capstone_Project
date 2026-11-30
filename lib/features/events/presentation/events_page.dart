@@ -11,7 +11,7 @@ import 'package:alumni_system/features/events/widgets/event_cover.dart';
 import 'package:alumni_system/features/events/widgets/event_rsvp_bar.dart';
 import 'package:alumni_system/features/events/widgets/event_status_badge.dart';
 import 'package:alumni_system/features/events/widgets/events_month_calendar.dart';
-import 'package:alumni_system/shared/widgets/safe_link_text.dart';
+import 'package:alumni_system/features/forum/widgets/forum_formatted_text.dart';
 import 'package:alumni_system/shared/widgets/user/portal_filters.dart';
 import 'package:alumni_system/shared/widgets/user/portal_floating.dart';
 import 'package:alumni_system/shared/widgets/user/portal_skeletons.dart';
@@ -98,7 +98,11 @@ class EventsScreenState extends State<EventsScreen>
         isLoading = true;
         _loadError = null;
       });
-      final events = await _eventService.getUpcomingEvents();
+      final yearDigits = await _eventService.currentUserYearDigits();
+      final events = EventService.filterForAudience(
+        await _eventService.getUpcomingEvents(),
+        yearDigits,
+      );
       final ids = events.map((e) => e.id).toList();
       final myRsvps = await _rsvpService.getMyRsvpsForEvents(ids);
       final counts = await _rsvpService.getCountsForEvents(ids);
@@ -218,6 +222,17 @@ class EventsScreenState extends State<EventsScreen>
         context,
       ).showSnackBar(
         const SnackBar(content: Text('This event is no longer available.')),
+      );
+      return;
+    }
+
+    final yearDigits = await _eventService.currentUserYearDigits();
+    if (!mounted) return;
+    if (!event.isVisibleToYear(yearDigits)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('This event is not available for your batch.'),
+        ),
       );
       return;
     }
@@ -863,7 +878,7 @@ class EventsScreenState extends State<EventsScreen>
                                     ),
                                   ),
                                   const SizedBox(height: 8),
-                                  SafeLinkText(
+                                  ForumFormattedText(
                                     currentEvent.description,
                                     style: PortalTheme.body.copyWith(
                                       fontSize: 14,
@@ -892,9 +907,9 @@ class EventsScreenState extends State<EventsScreen>
                                             CrossAxisAlignment.start,
                                         children: [
                                           SizedBox(
-                                            width: 56,
+                                            width: 88,
                                             child: Text(
-                                              item.time,
+                                              item.timeLabel,
                                               style: const TextStyle(
                                                 fontSize: 12,
                                                 fontWeight: FontWeight.w800,

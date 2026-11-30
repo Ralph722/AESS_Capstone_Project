@@ -1,16 +1,20 @@
-import 'dart:typed_data';
-
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
+import 'package:alumni_system/core/constants/audience_targeting.dart';
 import 'package:alumni_system/core/constants/event_category_constants.dart';
 import 'package:alumni_system/core/utils/local_id.dart';
 import 'package:alumni_system/core/utils/web_file_upload.dart';
+import 'package:alumni_system/features/admin/roster/data/alumni_member_service.dart';
+import 'package:alumni_system/features/admin/roster/widgets/alumni_directory_ui.dart';
 import 'package:alumni_system/features/events/data/event_service.dart';
 import 'package:alumni_system/features/events/models/event_agenda_item.dart';
 import 'package:alumni_system/features/events/models/event_model.dart';
 import 'package:alumni_system/features/events/widgets/venue_pin_picker_dialog.dart';
+import 'package:alumni_system/features/forum/widgets/forum_format_toolbar.dart';
+import 'package:alumni_system/features/forum/widgets/forum_rich_text_controller.dart';
 import 'package:alumni_system/features/messages/data/image_storage_service.dart';
 import 'package:alumni_system/features/admin/events/widgets/admin_event_ui.dart';
 import 'package:alumni_system/features/admin/surveys/widgets/admin_form_fields.dart';
@@ -20,6 +24,9 @@ import 'package:alumni_system/shared/widgets/admin/admin_dialogs.dart';
 import 'package:alumni_system/shared/widgets/admin/admin_form_layout.dart';
 import 'package:alumni_system/shared/widgets/admin/admin_surface.dart';
 import 'package:alumni_system/shared/widgets/admin/admin_theme.dart';
+
+const String _kAudienceAll = '__all__';
+const String _kAudienceCustom = '__custom__';
 
 Future<bool?> showAdminEventEditorDialog({
   required BuildContext context,
@@ -50,16 +57,18 @@ class AdminEventEditorDialog extends StatefulWidget {
 
 class _AdminEventEditorDialogState extends State<AdminEventEditorDialog> {
   final _eventService = EventService();
+  final _memberService = AlumniMemberService();
   final _imageStorage = ImageStorageService();
   final _picker = ImagePicker();
 
   late final TextEditingController _theme;
-  late final TextEditingController _batchYear;
+  late final TextEditingController _customBatch;
   late final TextEditingController _date;
   late final TextEditingController _venue;
   late final TextEditingController _start;
   late final TextEditingController _end;
-  late final TextEditingController _description;
+  late final ForumRichTextController _description;
+  late final FocusNode _descriptionFocus;
   late final TextEditingController _capacity;
   late final TextEditingController _deadline;
 
@@ -73,30 +82,49 @@ class _AdminEventEditorDialogState extends State<AdminEventEditorDialog> {
   double? _venueLatitude;
   double? _venueLongitude;
 
+  List<String> _rosterYears = const [];
+  String _audienceMode = _kAudienceAll;
+  String? _audienceError;
+
   bool get _isEdit => widget.event != null;
+  bool get _isDraftEdit => widget.event?.status == 'Draft';
   bool get _hasVenuePin =>
       _venueLatitude != null &&
       _venueLongitude != null &&
       _venueLatitude!.isFinite &&
       _venueLongitude!.isFinite;
 
-  List<String> get _missingRequiredFields => [
-    if (_theme.text.trim().isEmpty) 'Theme',
-    if (_batchYear.text.trim().isEmpty) 'Batch year',
-    if (_date.text.trim().isEmpty) 'Event date',
-    if (_start.text.trim().isEmpty) 'Start time',
-    if (_end.text.trim().isEmpty) 'End time',
-    if (_venue.text.trim().isEmpty) 'Venue',
-  ];
+  List<String> get _missingRequiredFields {
+    final missing = <String>[
+      if (_theme.text.trim().isEmpty) 'Theme',
+      if (_date.text.trim().isEmpty) 'Event date',
+      if (_start.text.trim().isEmpty) 'Start time',
+      if (_end.text.trim().isEmpty) 'End time',
+      if (_venue.text.trim().isEmpty) 'Venue',
+    ];
+    if (_audienceMode == _kAudienceCustom) {
+      if (_customBatch.text.trim().isEmpty) {
+        missing.add('Target audience');
+      } else if (_audienceError != null) {
+        missing.add('Target audience');
+      }
+    } else if (_audienceMode != _kAudienceAll &&
+        _audienceMode.trim().isEmpty) {
+      missing.add('Target audience');
+    }
+    return missing;
+  }
 
   InputDecoration _compactInputDecoration(
     String label, {
     IconData? icon,
     String? hintText,
+    Color fillColor = Colors.white,
   }) {
+    final radius = BorderRadius.circular(AdminDirectoryTheme.radiusSm);
     const borderSide = BorderSide(color: AdminColors.border);
     final shape = OutlineInputBorder(
-      borderRadius: BorderRadius.circular(10),
+      borderRadius: radius,
       borderSide: borderSide,
     );
     return InputDecoration(
@@ -104,7 +132,7 @@ class _AdminEventEditorDialogState extends State<AdminEventEditorDialog> {
       hintText: hintText,
       isDense: true,
       filled: true,
-      fillColor: Colors.white,
+      fillColor: fillColor,
       prefixIcon: icon == null
           ? null
           : Icon(icon, size: 18, color: AdminColors.textSecondary),
@@ -112,7 +140,7 @@ class _AdminEventEditorDialogState extends State<AdminEventEditorDialog> {
       border: shape,
       enabledBorder: shape,
       focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: radius,
         borderSide: const BorderSide(color: AdminColors.primary, width: 1.4),
       ),
     );
@@ -123,7 +151,7 @@ class _AdminEventEditorDialogState extends State<AdminEventEditorDialog> {
     super.initState();
     final e = widget.event;
     _theme = TextEditingController(text: e?.theme ?? '');
-    _batchYear = TextEditingController(text: e?.batchYear ?? '');
+    _customBatch = TextEditingController();
     final initialDate = e?.date ?? widget.initialDate;
     _date = TextEditingController(
       text: initialDate == null
@@ -133,7 +161,11 @@ class _AdminEventEditorDialogState extends State<AdminEventEditorDialog> {
     _venue = TextEditingController(text: e?.venue ?? '');
     _start = TextEditingController(text: e?.startTime ?? '09:00');
     _end = TextEditingController(text: e?.endTime ?? '17:00');
-    _description = TextEditingController(text: e?.description ?? '');
+    _description = ForumRichTextController();
+    _descriptionFocus = FocusNode();
+    if ((e?.description ?? '').trim().isNotEmpty) {
+      _description.loadMarkdown(e!.description);
+    }
     _capacity = TextEditingController(
       text: e?.capacity == null ? '' : '${e!.capacity}',
     );
@@ -146,25 +178,75 @@ class _AdminEventEditorDialogState extends State<AdminEventEditorDialog> {
     _coverUrl = e?.coverImageUrl ?? '';
     _venueLatitude = e?.venueLatitude;
     _venueLongitude = e?.venueLongitude;
+    _initAudienceFromEvent(e);
     for (final item in e?.agenda ?? const <EventAgendaItem>[]) {
       _agenda.add(
         _AgendaDraft(
           time: TextEditingController(text: item.time),
+          endTime: TextEditingController(text: item.endTime),
           title: TextEditingController(text: item.title),
         ),
       );
+    }
+    _loadRosterYears();
+  }
+
+  void _initAudienceFromEvent(AlumniEvent? e) {
+    if (e == null) {
+      _audienceMode = _kAudienceAll;
+      return;
+    }
+    final targets = e.targetBatchYears.isNotEmpty
+        ? List<String>.from(e.targetBatchYears)
+        : AudienceTargeting.expandBatchYearTargets(
+            e.batchYear.trim().isEmpty ||
+                    e.batchYear.trim().toLowerCase() == 'all batches'
+                ? const []
+                : [e.batchYear.trim()],
+          );
+    if (targets.isEmpty) {
+      _audienceMode = _kAudienceAll;
+      return;
+    }
+    if (targets.length == 1 && RegExp(r'^\d{4}$').hasMatch(targets.first)) {
+      _audienceMode = targets.first;
+      return;
+    }
+    _audienceMode = _kAudienceCustom;
+    _customBatch.text = AudienceTargeting.formatBatchYearsForDisplay(targets);
+  }
+
+  Future<void> _loadRosterYears() async {
+    try {
+      final years = await _memberService.getBatchYears();
+      if (!mounted) return;
+      setState(() {
+        _rosterYears = years;
+        if (_audienceMode != _kAudienceAll &&
+            _audienceMode != _kAudienceCustom &&
+            !_rosterYears.contains(_audienceMode)) {
+          final year = _audienceMode;
+          _audienceMode = _kAudienceCustom;
+          if (_customBatch.text.trim().isEmpty) {
+            _customBatch.text = year;
+          }
+        }
+      });
+    } catch (_) {
+      // Roster years stay empty; Custom / All still work.
     }
   }
 
   @override
   void dispose() {
     _theme.dispose();
-    _batchYear.dispose();
+    _customBatch.dispose();
     _date.dispose();
     _venue.dispose();
     _start.dispose();
     _end.dispose();
     _description.dispose();
+    _descriptionFocus.dispose();
     _capacity.dispose();
     _deadline.dispose();
     for (final a in _agenda) {
@@ -183,6 +265,31 @@ class _AdminEventEditorDialogState extends State<AdminEventEditorDialog> {
       );
     }
     return DateTime.parse(raw);
+  }
+
+  List<String>? _resolveTargetBatchYears() {
+    if (_audienceMode == _kAudienceAll) return const [];
+    if (_audienceMode == _kAudienceCustom) {
+      final text = _customBatch.text.trim();
+      if (text.isEmpty) {
+        _audienceError = 'Enter a batch year or range';
+        return null;
+      }
+      final err = AudienceTargeting.validateBatchYearInput(text);
+      if (err != null) {
+        _audienceError = err;
+        return null;
+      }
+      _audienceError = null;
+      try {
+        return AudienceTargeting.parseBatchYearInput(text);
+      } on FormatException catch (e) {
+        _audienceError = e.message;
+        return null;
+      }
+    }
+    _audienceError = null;
+    return [_audienceMode];
   }
 
   Future<void> _pickCover() async {
@@ -252,8 +359,45 @@ class _AdminEventEditorDialogState extends State<AdminEventEditorDialog> {
     });
   }
 
-  Future<void> _save() async {
-    if (_missingRequiredFields.isNotEmpty) {
+  Future<void> _pickAgendaTime(_AgendaDraft draft, {required bool end}) async {
+    final controller = end ? draft.endTime : draft.time;
+    final parsed = _tryParseTimeOfDay(controller.text);
+    final picked = await DirectoryDateTimePickers.pickTime(
+      context,
+      initialTime: parsed ?? const TimeOfDay(hour: 9, minute: 0),
+      helpText: end ? 'End time' : 'Start time',
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      controller.text = _formatHm(picked);
+    });
+  }
+
+  TimeOfDay? _tryParseTimeOfDay(String raw) {
+    final text = raw.trim();
+    if (text.isEmpty) return null;
+    final hm = RegExp(r'^(\d{1,2}):(\d{2})$').firstMatch(text);
+    if (hm != null) {
+      final h = int.parse(hm.group(1)!);
+      final m = int.parse(hm.group(2)!);
+      if (h >= 0 && h < 24 && m >= 0 && m < 60) {
+        return TimeOfDay(hour: h, minute: m);
+      }
+    }
+    try {
+      final dt = DateFormat.jm().parse(text);
+      return TimeOfDay(hour: dt.hour, minute: dt.minute);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  String _formatHm(TimeOfDay t) =>
+      '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+
+  Future<void> _save({required bool publish}) async {
+    final targets = _resolveTargetBatchYears();
+    if (_missingRequiredFields.isNotEmpty || targets == null) {
       setState(() => _submitted = true);
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Please fill all required fields')),
@@ -284,23 +428,38 @@ class _AdminEventEditorDialogState extends State<AdminEventEditorDialog> {
           .map(
             (a) => EventAgendaItem(
               time: a.time.text.trim(),
+              endTime: a.endTime.text.trim(),
               title: a.title.text.trim(),
             ),
           )
           .where((a) => a.title.isNotEmpty)
           .toList();
 
+      final label = targets.isEmpty
+          ? ''
+          : AudienceTargeting.formatBatchYearsForDisplay(targets);
+
+      String status;
+      if (publish) {
+        status = 'Active';
+      } else if (_isEdit) {
+        status = widget.event!.status;
+      } else {
+        status = 'Draft';
+      }
+
       final event = AlumniEvent(
         id: id,
         theme: _theme.text.trim(),
-        batchYear: _batchYear.text.trim(),
+        batchYear: label,
+        targetBatchYears: targets,
         date: _parseDate(_date.text.trim()),
         venue: _venue.text.trim(),
-        status: widget.event?.status ?? 'Draft',
+        status: status,
         comments: widget.event?.comments ?? 0,
         startTime: _start.text.trim(),
         endTime: _end.text.trim(),
-        description: _description.text.trim(),
+        description: _description.markdown.trim(),
         createdAt: widget.event?.createdAt,
         coverImageUrl: cover,
         category: _category,
@@ -313,10 +472,11 @@ class _AdminEventEditorDialogState extends State<AdminEventEditorDialog> {
         venueLongitude: _venueLongitude,
       );
 
-      // Alumni notices (new event / venue / schedule) come from the
-      // events table trigger (notify_event_changes).
       if (_isEdit) {
         await _eventService.updateEvent(event);
+        if (publish && widget.event!.status == 'Draft' && status == 'Active') {
+          // updateEvent already wrote Active; notifications fire on status change.
+        }
       } else {
         await _eventService.addEvent(event);
       }
@@ -337,30 +497,141 @@ class _AdminEventEditorDialogState extends State<AdminEventEditorDialog> {
     }
   }
 
+  Widget _audienceField() {
+    final items = <DropdownMenuItem<String>>[
+      const DropdownMenuItem(
+        value: _kAudienceAll,
+        child: Text('All batches', overflow: TextOverflow.ellipsis),
+      ),
+      for (final year in _rosterYears)
+        DropdownMenuItem(
+          value: year,
+          child: Text(year, overflow: TextOverflow.ellipsis),
+        ),
+      const DropdownMenuItem(
+        value: _kAudienceCustom,
+        child: Text('Custom…', overflow: TextOverflow.ellipsis),
+      ),
+    ];
+    final value = items.any((i) => i.value == _audienceMode)
+        ? _audienceMode
+        : _kAudienceCustom;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        DropdownButtonFormField<String>(
+          key: ValueKey('audience-$value-${_rosterYears.length}'),
+          initialValue: value,
+          isExpanded: true,
+          decoration: DirectoryFilterField.decoration(
+            label: 'Target audience *',
+            fillColor: Colors.white,
+          ).copyWith(
+            prefixIcon: const Icon(
+              Icons.groups_outlined,
+              size: 18,
+              color: AdminColors.textSecondary,
+            ),
+          ),
+          borderRadius: BorderRadius.circular(AdminDirectoryTheme.radiusSm),
+          dropdownColor: Colors.white,
+          items: items,
+          onChanged: (v) {
+            if (v == null) return;
+            setState(() {
+              _audienceMode = v;
+              _audienceError = null;
+              if (v != _kAudienceCustom) _customBatch.clear();
+            });
+          },
+        ),
+        if (_audienceMode == _kAudienceCustom) ...[
+          const SizedBox(height: 10),
+          TextField(
+            controller: _customBatch,
+            onChanged: (_) {
+              setState(() {
+                _audienceError = AudienceTargeting.validateBatchYearInput(
+                  _customBatch.text,
+                );
+              });
+            },
+            decoration: _compactInputDecoration(
+              'Custom batches',
+              hintText: 'e.g. 2020-2027 or 2024, 2025',
+              icon: Icons.edit_calendar_outlined,
+            ).copyWith(
+              errorText: _submitted ? _audienceError : null,
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _agendaTimeButton({
+    required String label,
+    required TextEditingController controller,
+    required VoidCallback onPick,
+    required VoidCallback? onClear,
+  }) {
+    final hasValue = controller.text.trim().isNotEmpty;
+    return InkWell(
+      onTap: onPick,
+      borderRadius: BorderRadius.circular(AdminDirectoryTheme.radiusSm),
+      child: InputDecorator(
+        decoration: _compactInputDecoration(label).copyWith(
+          suffixIcon: hasValue && onClear != null
+              ? IconButton(
+                  tooltip: 'Clear',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: onClear,
+                  icon: const Icon(Icons.close, size: 16),
+                )
+              : const Icon(Icons.access_time, size: 18),
+        ),
+        child: Text(
+          hasValue ? controller.text.trim() : 'Select',
+          style: TextStyle(
+            fontSize: 13,
+            color: hasValue
+                ? AdminColors.textPrimary
+                : AdminColors.textSecondary,
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        AdminModalHeader(
-          title: _isEdit ? 'Edit event' : 'New event',
-          subtitle: _isEdit
-              ? 'Update schedule, venue, and details'
-              : 'Save a draft, then publish when ready',
-          icon: _isEdit ? Icons.edit_calendar_outlined : Icons.event_outlined,
-          onClose: _saving ? null : () => Navigator.pop(context, false),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 14, 12, 8),
+          child: AdminModalHeader(
+            title: _isEdit ? 'Edit event' : 'New event',
+            subtitle: _isEdit
+                ? 'Update schedule, venue, and details'
+                : 'Save as draft or publish when ready',
+            icon: _isEdit ? Icons.edit_calendar_outlined : Icons.event_outlined,
+            onClose: _saving ? null : () => Navigator.pop(context, false),
+          ),
         ),
         AnimatedBuilder(
           animation: Listenable.merge([
             _theme,
-            _batchYear,
+            _customBatch,
             _date,
             _start,
             _end,
             _venue,
           ]),
           builder: (context, _) {
-            final missing = _submitted ? _missingRequiredFields : const <String>[];
+            final missing =
+                _submitted ? _missingRequiredFields : const <String>[];
             if (missing.isEmpty) return const SizedBox.shrink();
             return Container(
               width: double.infinity,
@@ -416,20 +687,24 @@ class _AdminEventEditorDialogState extends State<AdminEventEditorDialog> {
                       AdminFormRow(
                         breakpoint: 520,
                         children: [
-                          adminFormField(
-                            context,
-                            'Batch year *',
-                            _batchYear,
-                            'e.g. 2024',
-                            icon: Icons.calendar_month,
-                          ),
+                          _audienceField(),
                           DropdownButtonFormField<String>(
                             initialValue: _category,
                             isExpanded: true,
-                            decoration: _compactInputDecoration(
-                              'Category',
-                              icon: Icons.category_outlined,
+                            decoration: DirectoryFilterField.decoration(
+                              label: 'Category',
+                              fillColor: Colors.white,
+                            ).copyWith(
+                              prefixIcon: const Icon(
+                                Icons.category_outlined,
+                                size: 18,
+                                color: AdminColors.textSecondary,
+                              ),
                             ),
+                            borderRadius: BorderRadius.circular(
+                              AdminDirectoryTheme.radiusSm,
+                            ),
+                            dropdownColor: Colors.white,
                             items: EventCategoryConstants.all
                                 .map(
                                   (c) => DropdownMenuItem(
@@ -448,14 +723,57 @@ class _AdminEventEditorDialogState extends State<AdminEventEditorDialog> {
                         ],
                       ),
                       const SizedBox(height: 12),
-                      adminFormField(
-                        context,
-                        'Description',
-                        _description,
-                        'Optional overview. Links (https://… or www.…) '
-                            'become clickable.',
-                        isMultiline: true,
-                        icon: Icons.description,
+                      const Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          'Description',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: AdminColors.textSecondary,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      ForumFormatToolbar(
+                        controller: _description,
+                        focusNode: _descriptionFocus,
+                        enabled: !_saving,
+                        fullWidth: true,
+                        borderRadius: AdminDirectoryTheme.radiusSm,
+                      ),
+                      const SizedBox(height: 8),
+                      CallbackShortcuts(
+                        bindings: {
+                          for (final ctrl in [true, false]) ...{
+                            SingleActivator(
+                              LogicalKeyboardKey.keyB,
+                              control: ctrl,
+                              meta: !ctrl,
+                            ): () => _description.toggle(ForumInline.bold),
+                            SingleActivator(
+                              LogicalKeyboardKey.keyI,
+                              control: ctrl,
+                              meta: !ctrl,
+                            ): () => _description.toggle(ForumInline.italic),
+                          },
+                        },
+                        child: TextField(
+                          controller: _description,
+                          focusNode: _descriptionFocus,
+                          minLines: 4,
+                          maxLines: 10,
+                          decoration: _compactInputDecoration(
+                            'Description',
+                            hintText:
+                                'Optional overview. Use the toolbar for '
+                                'formatting; links stay clickable.',
+                          ).copyWith(
+                            // External label above; keep the field chrome clean.
+                            labelText: null,
+                            floatingLabelBehavior: FloatingLabelBehavior.never,
+                          ),
+                        ),
                       ),
                     ],
                   ),
@@ -624,8 +942,8 @@ class _AdminEventEditorDialogState extends State<AdminEventEditorDialog> {
                                           )
                                         : null),
                               ),
-                              child:
-                                  _pendingCoverBytes == null && _coverUrl.isEmpty
+                              child: _pendingCoverBytes == null &&
+                                      _coverUrl.isEmpty
                                   ? Center(
                                       child: Padding(
                                         padding: const EdgeInsets.all(16),
@@ -689,7 +1007,8 @@ class _AdminEventEditorDialogState extends State<AdminEventEditorDialog> {
                                   : 'Replace',
                             ),
                           ),
-                          if (_coverUrl.isNotEmpty || _pendingCoverBytes != null)
+                          if (_coverUrl.isNotEmpty ||
+                              _pendingCoverBytes != null)
                             TextButton.icon(
                               onPressed: _removeCover,
                               style: TextButton.styleFrom(
@@ -734,49 +1053,67 @@ class _AdminEventEditorDialogState extends State<AdminEventEditorDialog> {
                 const SizedBox(height: 12),
                 AdminFormSection(
                   title: 'Agenda',
-                  subtitle: 'Optional timed program items.',
+                  subtitle:
+                      'Optional timed program items. End time is optional.',
                   child: Column(
                     children: [
                       for (var i = 0; i < _agenda.length; i++) ...[
-                        Row(
+                        Column(
                           children: [
-                            SizedBox(
-                              width: 104,
-                              child: TextField(
-                                controller: _agenda[i].time,
-                                decoration: _compactInputDecoration(
-                                  'Time',
-                                  hintText: '09:00 AM',
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: _agendaTimeButton(
+                                    label: 'Start',
+                                    controller: _agenda[i].time,
+                                    onPick: () => _pickAgendaTime(
+                                      _agenda[i],
+                                      end: false,
+                                    ),
+                                    onClear: null,
+                                  ),
                                 ),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: TextField(
-                                controller: _agenda[i].title,
-                                decoration: _compactInputDecoration(
-                                  'Item',
-                                  hintText: 'Session title',
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: _agendaTimeButton(
+                                    label: 'End (optional)',
+                                    controller: _agenda[i].endTime,
+                                    onPick: () => _pickAgendaTime(
+                                      _agenda[i],
+                                      end: true,
+                                    ),
+                                    onClear: () => setState(
+                                      () => _agenda[i].endTime.clear(),
+                                    ),
+                                  ),
                                 ),
-                              ),
+                                const SizedBox(width: 4),
+                                IconButton(
+                                  tooltip: 'Remove',
+                                  style: AdminDensity.iconButtonStyle(
+                                    foregroundColor: AdminColors.textSecondary,
+                                  ),
+                                  onPressed: () {
+                                    setState(() {
+                                      _agenda[i].dispose();
+                                      _agenda.removeAt(i);
+                                    });
+                                  },
+                                  icon: const Icon(Icons.close, size: 18),
+                                ),
+                              ],
                             ),
-                            const SizedBox(width: 4),
-                            IconButton(
-                              tooltip: 'Remove',
-                              style: AdminDensity.iconButtonStyle(
-                                foregroundColor: AdminColors.textSecondary,
+                            const SizedBox(height: 8),
+                            TextField(
+                              controller: _agenda[i].title,
+                              decoration: _compactInputDecoration(
+                                'Item',
+                                hintText: 'Session title',
                               ),
-                              onPressed: () {
-                                setState(() {
-                                  _agenda[i].dispose();
-                                  _agenda.removeAt(i);
-                                });
-                              },
-                              icon: const Icon(Icons.close, size: 18),
                             ),
                           ],
                         ),
-                        const SizedBox(height: 8),
+                        const SizedBox(height: 12),
                       ],
                       Align(
                         alignment: Alignment.centerLeft,
@@ -787,6 +1124,7 @@ class _AdminEventEditorDialogState extends State<AdminEventEditorDialog> {
                               _agenda.add(
                                 _AgendaDraft(
                                   time: TextEditingController(),
+                                  endTime: TextEditingController(),
                                   title: TextEditingController(),
                                 ),
                               );
@@ -797,96 +1135,6 @@ class _AdminEventEditorDialogState extends State<AdminEventEditorDialog> {
                         ),
                       ),
                     ],
-                  ),
-                ),
-                const SizedBox(height: 12),
-                AdminFormSection(
-                  title: 'Preview',
-                  child: AnimatedBuilder(
-                    animation: Listenable.merge([
-                      _theme,
-                      _batchYear,
-                      _date,
-                      _start,
-                      _end,
-                      _venue,
-                    ]),
-                    builder: (context, _) {
-                      final meta = [
-                        if (_date.text.trim().isNotEmpty) _date.text.trim(),
-                        if (_start.text.trim().isNotEmpty &&
-                            _end.text.trim().isNotEmpty)
-                          '${_start.text.trim()} – ${_end.text.trim()}',
-                        if (_venue.text.trim().isNotEmpty) _venue.text.trim(),
-                      ];
-                      return Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.all(14),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFF8FAFC),
-                          borderRadius: BorderRadius.circular(
-                            AdminSurfaces.radiusMd,
-                          ),
-                          border: Border.all(color: AdminColors.border),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Wrap(
-                              spacing: 6,
-                              runSpacing: 6,
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              children: [
-                                AdminEventCategoryBadge(category: _category),
-                                if (_batchYear.text.trim().isNotEmpty)
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                      vertical: 3,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: Colors.white,
-                                      borderRadius: BorderRadius.circular(6),
-                                      border: Border.all(
-                                        color: AdminColors.border,
-                                      ),
-                                    ),
-                                    child: Text(
-                                      'Batch ${_batchYear.text.trim()}',
-                                      style: const TextStyle(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w600,
-                                        color: AdminColors.textSecondary,
-                                      ),
-                                    ),
-                                  ),
-                              ],
-                            ),
-                            const SizedBox(height: 8),
-                            Text(
-                              _theme.text.trim().isEmpty
-                                  ? 'Untitled event'
-                                  : _theme.text.trim(),
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w700,
-                                fontSize: 15,
-                                color: AdminColors.primary,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              meta.isEmpty
-                                  ? 'Date, schedule, and venue will appear here'
-                                  : meta.join(' · '),
-                              style: const TextStyle(
-                                fontSize: 12,
-                                color: AdminColors.textSecondary,
-                              ),
-                            ),
-                          ],
-                        ),
-                      );
-                    },
                   ),
                 ),
               ],
@@ -902,24 +1150,45 @@ class _AdminEventEditorDialogState extends State<AdminEventEditorDialog> {
             ),
           ],
           actions: [
-            FilledButton.icon(
-              onPressed: _saving ? null : _save,
-              icon: _saving
-                  ? const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: Colors.white,
-                      ),
-                    )
-                  : Icon(
-                      _isEdit ? Icons.save_outlined : Icons.edit_note_outlined,
-                      size: 18,
-                    ),
-              label: Text(_isEdit ? 'Save' : 'Save draft'),
-              style: AdminButtonStyles.filled(),
-            ),
+            if (!_isEdit || _isDraftEdit)
+              OutlinedButton.icon(
+                onPressed: _saving ? null : () => _save(publish: false),
+                icon: const Icon(Icons.edit_note_outlined, size: 18),
+                label: Text(_isEdit ? 'Save draft' : 'Save draft'),
+                style: AdminButtonStyles.outlined(),
+              ),
+            if (_isEdit && !_isDraftEdit)
+              FilledButton.icon(
+                onPressed: _saving ? null : () => _save(publish: false),
+                icon: _saving
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Icon(Icons.save_outlined, size: 18),
+                label: const Text('Save'),
+                style: AdminButtonStyles.filled(),
+              ),
+            if (!_isEdit || _isDraftEdit)
+              FilledButton.icon(
+                onPressed: _saving ? null : () => _save(publish: true),
+                icon: _saving
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Icon(Icons.publish_outlined, size: 18),
+                label: const Text('Publish'),
+                style: AdminButtonStyles.filled(),
+              ),
           ],
         ),
       ],
@@ -928,11 +1197,17 @@ class _AdminEventEditorDialogState extends State<AdminEventEditorDialog> {
 }
 
 class _AgendaDraft {
-  _AgendaDraft({required this.time, required this.title});
+  _AgendaDraft({
+    required this.time,
+    required this.endTime,
+    required this.title,
+  });
   final TextEditingController time;
+  final TextEditingController endTime;
   final TextEditingController title;
   void dispose() {
     time.dispose();
+    endTime.dispose();
     title.dispose();
   }
 }

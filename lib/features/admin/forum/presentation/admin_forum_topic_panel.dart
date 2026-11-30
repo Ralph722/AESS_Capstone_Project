@@ -80,9 +80,11 @@ class _AdminForumTopicPanelState extends State<AdminForumTopicPanel>
   ForumTopic? _topic;
   List<ForumPost> _posts = const [];
   bool _loading = true;
+  bool _postsLoading = true;
   String? _error;
   bool _busy = false;
   bool _sendingReply = false;
+  bool _votingPoll = false;
   final Set<String> _busyPostIds = {};
   ForumPost? _quoting;
 
@@ -113,6 +115,7 @@ class _AdminForumTopicPanelState extends State<AdminForumTopicPanel>
     _postsSub?.cancel();
     setState(() {
       _loading = _topic == null;
+      _postsLoading = true;
       _error = null;
     });
     _topicSub = _forumService.watchTopic(widget.topicId).listen((topic) {
@@ -131,8 +134,38 @@ class _AdminForumTopicPanelState extends State<AdminForumTopicPanel>
     });
     _postsSub = _forumService.watchPosts(widget.topicId).listen((posts) {
       if (!mounted) return;
-      setState(() => _posts = posts);
-    }, onError: (_) {});
+      setState(() {
+        _posts = posts;
+        _postsLoading = false;
+      });
+    }, onError: (_) {
+      if (!mounted) return;
+      setState(() => _postsLoading = false);
+    });
+  }
+
+  Future<void> _votePoll(ForumTopic topic, String optionId) async {
+    if (_votingPoll || topic.isLocked) return;
+    if (topic.pollSummary?.myOptionId == optionId) return;
+    setState(() => _votingPoll = true);
+    try {
+      final summary = await _forumService.votePoll(
+        topicId: topic.id,
+        optionId: optionId,
+      );
+      if (!mounted) return;
+      setState(() => _topic = topic.copyWith(pollSummary: summary));
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(forumFriendlyError(e, 'Could not record vote.')),
+          backgroundColor: AdminColors.danger,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _votingPoll = false);
+    }
   }
 
   void _notifyChanged() {
@@ -186,14 +219,6 @@ class _AdminForumTopicPanelState extends State<AdminForumTopicPanel>
     if (topic == null) return;
     await _runBusy(
       () => _forumService.setTopicPinned(topic.id, !topic.isPinned),
-    );
-  }
-
-  Future<void> _toggleSolved() async {
-    final topic = _topic;
-    if (topic == null || topic.isAnnouncement || topic.isJobOffer) return;
-    await _runBusy(
-      () => _forumService.setTopicSolved(topic.id, !topic.isSolved),
     );
   }
 
@@ -374,7 +399,8 @@ class _AdminForumTopicPanelState extends State<AdminForumTopicPanel>
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _buildHeader(topic),
-          if (topic != null && topic.isJobOffer) ...[
+          // Purpose letter is review-only; hide after the offer is approved.
+          if (topic != null && topic.isPendingJobOffer) ...[
             AdminTabBar(
               controller: _jobTabs,
               isScrollable: false,
@@ -408,7 +434,7 @@ class _AdminForumTopicPanelState extends State<AdminForumTopicPanel>
                     title: 'Topic not found',
                     message: 'It may have been deleted.',
                   )
-                : topic.isJobOffer
+                : topic.isPendingJobOffer
                 ? TabBarView(
                     controller: _jobTabs,
                     children: [
@@ -416,6 +442,8 @@ class _AdminForumTopicPanelState extends State<AdminForumTopicPanel>
                       _buildPurposeLetterTab(topic),
                     ],
                   )
+                : topic.isJobOffer
+                ? _buildJobPostTab(topic)
                 : _buildDiscussionBody(topic),
           ),
           if (topic != null && topic.isJobOfferInReviewQueue)
@@ -457,8 +485,6 @@ class _AdminForumTopicPanelState extends State<AdminForumTopicPanel>
                         await _toggleLock();
                       case 'pin':
                         await _togglePin();
-                      case 'solved':
-                        await _toggleSolved();
                       case 'delete':
                         await _deleteTopic();
                     }
@@ -483,14 +509,6 @@ class _AdminForumTopicPanelState extends State<AdminForumTopicPanel>
                         label: topic.isPinned ? 'Unpin' : 'Pin to top',
                         icon: Icons.push_pin_outlined,
                       ),
-                      if (!topic.isAnnouncement && !topic.isJobOffer)
-                        adminForumMenuItem(
-                          value: 'solved',
-                          label: topic.isSolved
-                              ? 'Mark unsolved'
-                              : 'Mark solved',
-                          icon: Icons.check_circle_outline,
-                        ),
                       const PopupMenuDivider(height: 8),
                     ],
                     adminForumMenuItem(
@@ -536,6 +554,17 @@ class _AdminForumTopicPanelState extends State<AdminForumTopicPanel>
                 color: AdminColors.textSecondary,
               ),
             ),
+            if (topic.tags.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 6,
+                runSpacing: 4,
+                children: [
+                  for (final tag in topic.tags)
+                    AdminForumTagChip(label: tag.label),
+                ],
+              ),
+            ],
           ],
         ],
       ),
@@ -556,19 +585,107 @@ class _AdminForumTopicPanelState extends State<AdminForumTopicPanel>
     return parts.join(' · ');
   }
 
+  Widget _buildPostBodyCard(String body) {
+    final trimmed = body.trim();
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+      decoration: BoxDecoration(
+        color: AdminColors.surface,
+        borderRadius: BorderRadius.circular(AdminSurfaces.radiusMd),
+        border: Border.all(color: AdminColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'POST BODY',
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.4,
+              color: AdminColors.textSecondary,
+            ),
+          ),
+          const SizedBox(height: 10),
+          if (trimmed.isEmpty)
+            const Text(
+              'No message body.',
+              style: TextStyle(
+                fontSize: 14,
+                height: 1.5,
+                fontStyle: FontStyle.italic,
+                color: AdminColors.textMuted,
+              ),
+            )
+          else
+            ForumFormattedText(
+              body,
+              style: const TextStyle(
+                fontSize: 14,
+                height: 1.5,
+                color: AdminColors.textPrimary,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPollSection(ForumTopic topic) {
+    final summary = topic.pollSummary;
+    if (summary == null) {
+      return Container(
+        width: double.infinity,
+        padding: const EdgeInsets.fromLTRB(14, 18, 14, 18),
+        decoration: BoxDecoration(
+          color: AdminColors.surface,
+          borderRadius: BorderRadius.circular(AdminSurfaces.radiusMd),
+          border: Border.all(color: AdminColors.border),
+        ),
+        child: const Row(
+          children: [
+            SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+            SizedBox(width: 10),
+            Text(
+              'Loading poll options…',
+              style: TextStyle(
+                fontSize: 13,
+                color: AdminColors.textSecondary,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+    return AdminForumPollCard(
+      summary: summary,
+      voting: _votingPoll,
+      enabled: !topic.isLocked,
+      onVote: (optionId) => _votePoll(topic, optionId),
+    );
+  }
+
   Widget _buildDiscussionBody(ForumTopic topic) {
+    final hasBody = topic.body.trim().isNotEmpty;
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
       children: [
-        ForumFormattedText(
-          topic.body,
-          style: const TextStyle(
-            fontSize: 14,
-            height: 1.5,
-            color: AdminColors.textPrimary,
-          ),
-        ),
-        const SizedBox(height: 20),
+        if (hasBody) ...[
+          _buildPostBodyCard(topic.body),
+          const SizedBox(height: 16),
+        ],
+        if (topic.isPoll) ...[
+          _buildPollSection(topic),
+          const SizedBox(height: 20),
+        ] else if (!hasBody) ...[
+          _buildPostBodyCard(topic.body),
+          const SizedBox(height: 20),
+        ],
         _buildRepliesSection(topic),
       ],
     );
@@ -591,14 +708,7 @@ class _AdminForumTopicPanelState extends State<AdminForumTopicPanel>
           ),
           const SizedBox(height: 12),
         ],
-        ForumFormattedText(
-          topic.body,
-          style: const TextStyle(
-            fontSize: 14,
-            height: 1.5,
-            color: AdminColors.textPrimary,
-          ),
-        ),
+        _buildPostBodyCard(topic.body),
         if (topic.applyUrl.trim().isNotEmpty) ...[
           const SizedBox(height: 12),
           SafeLinkText(
@@ -661,7 +771,9 @@ class _AdminForumTopicPanelState extends State<AdminForumTopicPanel>
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          'Replies (${_posts.length})',
+          _postsLoading
+              ? 'Replies'
+              : 'Replies (${_posts.length})',
           style: const TextStyle(
             fontSize: 13,
             fontWeight: FontWeight.w700,
@@ -669,7 +781,18 @@ class _AdminForumTopicPanelState extends State<AdminForumTopicPanel>
           ),
         ),
         const SizedBox(height: 8),
-        if (_posts.isEmpty)
+        if (_postsLoading)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 20),
+            child: Center(
+              child: SizedBox(
+                width: 22,
+                height: 22,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+            ),
+          )
+        else if (_posts.isEmpty)
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 16),
             child: Text(

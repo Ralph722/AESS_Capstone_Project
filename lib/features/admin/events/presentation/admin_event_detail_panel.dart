@@ -24,7 +24,7 @@ import 'package:alumni_system/shared/widgets/admin/admin_state_view.dart';
 import 'package:alumni_system/shared/widgets/admin/admin_surface.dart';
 import 'package:alumni_system/shared/widgets/admin/admin_tab_bar.dart';
 import 'package:alumni_system/shared/widgets/admin/admin_theme.dart';
-import 'package:alumni_system/shared/widgets/safe_link_text.dart';
+import 'package:alumni_system/features/forum/widgets/forum_formatted_text.dart';
 
 Future<void> showAdminEventDetail({
   required BuildContext context,
@@ -258,7 +258,7 @@ class _AdminEventDetailPanelState extends State<AdminEventDetailPanel>
                 Text(
                   [
                     '${DateFormat('EEEE, MMM d, yyyy').format(e.date)} · ${e.startTime}–${e.endTime}',
-                    if (e.batchYear.trim().isNotEmpty) 'Batch ${e.batchYear.trim()}',
+                    e.audienceLabel,
                   ].join(' · '),
                   style: const TextStyle(
                     fontSize: 12.5,
@@ -345,33 +345,28 @@ class _AdminEventDetailPanelState extends State<AdminEventDetailPanel>
           showDownload: true,
           placeholderColors: const [AdminColors.primary, AdminColors.secondary],
         ),
-        if (e.capacity != null ||
-            e.registrationDeadline != null ||
-            e.batchYear.trim().isNotEmpty) ...[
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            children: [
-              if (e.capacity != null)
-                AdminBadge.neutral(
-                  label: 'Capacity ${e.capacity}',
-                  icon: Icons.event_seat_outlined,
-                ),
-              if (e.registrationDeadline != null)
-                AdminBadge.neutral(
-                  label:
-                      'Reg closes ${DateFormat('MMM d, yyyy').format(e.registrationDeadline!)}',
-                  icon: Icons.timer_outlined,
-                ),
-              if (e.batchYear.trim().isNotEmpty)
-                AdminBadge.neutral(
-                  label: 'Batch ${e.batchYear.trim()}',
-                  icon: Icons.groups_outlined,
-                ),
-            ],
-          ),
-        ],
+        const SizedBox(height: 12),
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            if (e.capacity != null)
+              AdminBadge.neutral(
+                label: 'Capacity ${e.capacity}',
+                icon: Icons.event_seat_outlined,
+              ),
+            if (e.registrationDeadline != null)
+              AdminBadge.neutral(
+                label:
+                    'Reg closes ${DateFormat('MMM d, yyyy').format(e.registrationDeadline!)}',
+                icon: Icons.timer_outlined,
+              ),
+            AdminBadge.neutral(
+              label: e.audienceLabel,
+              icon: Icons.groups_outlined,
+            ),
+          ],
+        ),
         const SizedBox(height: 12),
         Container(
           padding: const EdgeInsets.all(14),
@@ -458,12 +453,11 @@ class _AdminEventDetailPanelState extends State<AdminEventDetailPanel>
                     ],
                   ),
                 ),
-              if (e.batchYear.trim().isNotEmpty)
-                _infoRow(
-                  Icons.groups_outlined,
-                  'Target audience: Batch ${e.batchYear}',
-                  bottomPadding: 0,
-                ),
+              _infoRow(
+                Icons.groups_outlined,
+                'Target audience: ${e.audienceLabel}',
+                bottomPadding: 0,
+              ),
             ],
           ),
         ),
@@ -472,7 +466,7 @@ class _AdminEventDetailPanelState extends State<AdminEventDetailPanel>
           _detailSection(
             title: 'Description',
             icon: Icons.notes_outlined,
-            child: SafeLinkText(
+            child: ForumFormattedText(
               e.description,
               style: const TextStyle(
                 height: 1.5,
@@ -556,7 +550,7 @@ class _AdminEventDetailPanelState extends State<AdminEventDetailPanel>
                   borderRadius: BorderRadius.circular(AdminSurfaces.radiusSm),
                 ),
                 child: Text(
-                  item.time.isEmpty ? '—' : item.time,
+                  item.timeLabel.isEmpty ? '—' : item.timeLabel,
                   textAlign: TextAlign.center,
                   style: const TextStyle(
                     fontWeight: FontWeight.w700,

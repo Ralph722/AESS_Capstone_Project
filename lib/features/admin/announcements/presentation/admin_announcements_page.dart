@@ -8,12 +8,10 @@ import 'package:alumni_system/shared/widgets/admin/admin_buttons.dart';
 import 'package:alumni_system/shared/widgets/admin/admin_compact_header.dart';
 import 'package:alumni_system/shared/widgets/admin/admin_confirm_dialog.dart';
 import 'package:alumni_system/shared/widgets/admin/admin_density.dart';
-import 'package:alumni_system/shared/widgets/admin/admin_dialogs.dart';
 import 'package:alumni_system/shared/widgets/admin/admin_metric_ribbon.dart';
 import 'package:alumni_system/shared/widgets/admin/admin_saas_toolbar.dart';
 import 'package:alumni_system/shared/widgets/admin/admin_skeletons.dart';
 import 'package:alumni_system/shared/widgets/admin/admin_state_view.dart';
-import 'package:alumni_system/shared/widgets/admin/admin_surface.dart';
 import 'package:alumni_system/shared/widgets/admin/admin_theme.dart';
 
 enum _AnnouncementStatusFilter { all, draft, published, archived }
@@ -216,16 +214,9 @@ class _AdminAnnouncementsScreenState extends State<AdminAnnouncementsScreen>
   }
 
   Future<void> _create() async {
-    final title = await showAdminDialogSurface<String>(
-      context: context,
-      maxWidth: 460,
-      child: const _NewAnnouncementDialog(),
-    );
-    if (title == null || !mounted) return;
-
     try {
       final id = await _service.createAnnouncement(
-        title: title,
+        title: '',
         body: '',
       );
       if (!mounted) return;
@@ -234,13 +225,14 @@ class _AdminAnnouncementsScreenState extends State<AdminAnnouncementsScreen>
         announcementId: id,
         onChanged: _load,
         service: _service,
+        discardEmptyOnClose: true,
       );
       if (mounted) _load();
     } catch (e) {
       _showSnack(
         announcementFriendlyError(
           e,
-          'Could not create the announcement draft. Please try again.',
+          'Could not create the announcement. Please try again.',
         ),
         isError: true,
       );
@@ -631,70 +623,3 @@ class _AdminAnnouncementsScreenState extends State<AdminAnnouncementsScreen>
   }
 }
 
-class _NewAnnouncementDialog extends StatefulWidget {
-  const _NewAnnouncementDialog();
-
-  @override
-  State<_NewAnnouncementDialog> createState() => _NewAnnouncementDialogState();
-}
-
-class _NewAnnouncementDialogState extends State<_NewAnnouncementDialog> {
-  final _titleController = TextEditingController();
-  String? _errorText;
-
-  @override
-  void dispose() {
-    _titleController.dispose();
-    super.dispose();
-  }
-
-  void _submit() {
-    final title = _titleController.text.trim();
-    if (title.isEmpty) {
-      setState(() => _errorText = 'Enter a title before creating a draft.');
-      return;
-    }
-    Navigator.pop(context, title);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: AdminDialogStandards.defaultContentPadding,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          AdminModalHeader(
-            title: 'New announcement',
-            subtitle:
-                'Start a draft headline, then set audience and delivery options.',
-            icon: Icons.campaign_outlined,
-            onClose: () => Navigator.pop(context),
-          ),
-          const SizedBox(height: 16),
-          TextField(
-            controller: _titleController,
-            autofocus: true,
-            textInputAction: TextInputAction.done,
-            onSubmitted: (_) => _submit(),
-            onChanged: (_) {
-              if (_errorText != null) setState(() => _errorText = null);
-            },
-            decoration: AdminAnnouncementTheme.fieldDecoration(
-              label: 'Title *',
-              hint: 'e.g. Graduate Tracer Survey Reminder',
-            ).copyWith(errorText: _errorText),
-          ),
-          const SizedBox(height: 20),
-          AdminModalFooter(
-            cancelLabel: 'Cancel',
-            onCancel: () => Navigator.pop(context),
-            confirmLabel: 'Create draft',
-            onConfirm: _submit,
-          ),
-        ],
-      ),
-    );
-  }
-}

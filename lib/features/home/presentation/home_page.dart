@@ -725,8 +725,11 @@ class HomeScreenState extends State<HomeScreen> with RouteAware {
         isLoadingEvents = true;
         _eventsError = null;
       });
-      final events = await _eventService.getUpcomingEvents();
-      events.sort((a, b) => a.date.compareTo(b.date));
+      final yearDigits = await _eventService.currentUserYearDigits();
+      final events = EventService.filterForAudience(
+        await _eventService.getUpcomingEvents(),
+        yearDigits,
+      )..sort((a, b) => a.date.compareTo(b.date));
 
       if (!mounted) return;
       setState(() {

@@ -9,6 +9,7 @@ import 'package:alumni_system/features/auth/data/auth_service.dart';
 import 'package:alumni_system/features/forum/data/forum_service.dart';
 import 'package:alumni_system/features/forum/data/forum_content_moderation_service.dart';
 import 'package:alumni_system/features/forum/models/forum_model.dart';
+import 'package:alumni_system/features/admin/forum/widgets/admin_forum_ui.dart';
 import 'package:alumni_system/features/forum/widgets/forum_format_toolbar.dart';
 import 'package:alumni_system/features/forum/widgets/forum_moderation_dialog.dart';
 import 'package:alumni_system/features/forum/widgets/forum_rich_text_controller.dart';
@@ -627,9 +628,43 @@ class _ForumComposerPageState extends State<ForumComposerPage> {
     );
   }
 
+  InputDecoration _titleDecoration() {
+    final hint =
+        _asAnnouncement ? 'Announcement headline' : 'Discussion title';
+    if (widget.asSidePanel) {
+      return AdminForumTheme.fieldDecoration(label: 'Title', hint: hint);
+    }
+    return InputDecoration(
+      labelText: 'Title',
+      hintText: hint,
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(PortalTheme.radiusMd),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(PortalTheme.radiusMd),
+        borderSide: BorderSide(
+          color: ForumTheme.border.withValues(alpha: 0.9),
+        ),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(PortalTheme.radiusMd),
+        borderSide: const BorderSide(color: ForumTheme.navy, width: 1.4),
+      ),
+      filled: true,
+      fillColor: Colors.white,
+      isDense: true,
+    );
+  }
+
   Widget _writeTab() {
+    final admin = widget.asSidePanel;
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
+      padding: EdgeInsets.fromLTRB(
+        admin ? AdminDensity.space3 : 16,
+        admin ? 14 : 14,
+        admin ? AdminDensity.space3 : 16,
+        24,
+      ),
       children: [
         if (_draftRestored && !_isEditing) ...[
           _draftRestoredNote(),
@@ -639,21 +674,33 @@ class _ForumComposerPageState extends State<ForumComposerPage> {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
             decoration: BoxDecoration(
-              color: ForumTheme.surfaceMuted,
-              borderRadius: BorderRadius.circular(ForumTheme.radiusXl),
+              color: admin ? AdminColors.surface : ForumTheme.surfaceMuted,
+              borderRadius: BorderRadius.circular(
+                admin ? AdminSurfaces.radiusMd : ForumTheme.radiusXl,
+              ),
               border: Border.all(
-                color: ForumTheme.border.withValues(alpha: 0.75),
+                color: admin
+                    ? AdminColors.border
+                    : ForumTheme.border.withValues(alpha: 0.75),
               ),
             ),
             child: SwitchListTile(
               contentPadding: EdgeInsets.zero,
-              title: const Text(
+              activeThumbColor: admin ? AdminColors.primary : null,
+              title: Text(
                 'Post as announcement',
-                style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5),
+                style: TextStyle(
+                  fontWeight: FontWeight.w600,
+                  fontSize: 13.5,
+                  color: admin ? AdminColors.textPrimary : null,
+                ),
               ),
-              subtitle: const Text(
+              subtitle: Text(
                 'Pins automatically and uses announcement styling.',
-                style: TextStyle(fontSize: 12),
+                style: TextStyle(
+                  fontSize: 12,
+                  color: admin ? AdminColors.textSecondary : null,
+                ),
               ),
               value: _asAnnouncement,
               onChanged: (v) {
@@ -671,28 +718,7 @@ class _ForumComposerPageState extends State<ForumComposerPage> {
           controller: _titleController,
           onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
           maxLength: ForumService.titleMaxLength,
-          decoration: InputDecoration(
-            labelText: 'Title',
-            hintText: _asAnnouncement
-                ? 'Announcement headline'
-                : 'Discussion title',
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(PortalTheme.radiusMd),
-            ),
-            enabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(PortalTheme.radiusMd),
-              borderSide: BorderSide(
-                color: ForumTheme.border.withValues(alpha: 0.9),
-              ),
-            ),
-            focusedBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(PortalTheme.radiusMd),
-              borderSide: const BorderSide(color: ForumTheme.navy, width: 1.4),
-            ),
-            filled: true,
-            fillColor: Colors.white,
-            isDense: true,
-          ),
+          decoration: _titleDecoration(),
           validator: (v) {
             final t = (v ?? '').trim();
             if (t.isEmpty) return 'Title is required';
@@ -707,6 +733,7 @@ class _ForumComposerPageState extends State<ForumComposerPage> {
           controller: _bodyController,
           focusNode: _bodyFocus,
           enabled: !_busy,
+          adminStyle: admin,
         ),
         const SizedBox(height: 8),
         CallbackShortcuts(
@@ -733,11 +760,11 @@ class _ForumComposerPageState extends State<ForumComposerPage> {
           _visibilityPicker(),
         ],
         const SizedBox(height: 16),
-        const Text(
+        Text(
           'Tags (optional)',
           style: TextStyle(
             fontWeight: FontWeight.w700,
-            color: ForumTheme.navy,
+            color: admin ? AdminColors.textPrimary : ForumTheme.navy,
             fontSize: 13,
           ),
         ),
@@ -757,26 +784,35 @@ class _ForumComposerPageState extends State<ForumComposerPage> {
                   ])
                     Opacity(
                       opacity: 0.45,
-                      child: ForumTagChip(label: label),
+                      child: admin
+                          ? AdminForumTagChip(label: label)
+                          : ForumTagChip(label: label),
                     ),
                 ]
               : _tags.map((tag) {
                   final selected = _selectedTagIds.contains(tag.id);
+                  void toggle() {
+                    setState(() {
+                      if (selected) {
+                        _selectedTagIds.remove(tag.id);
+                      } else {
+                        _selectedTagIds.add(tag.id);
+                      }
+                    });
+                    _onTextChanged();
+                  }
+
+                  if (admin) {
+                    return AdminForumTagChip(
+                      label: tag.label,
+                      selected: selected,
+                      onTap: _busy ? null : toggle,
+                    );
+                  }
                   return ForumTagChip(
                     label: tag.label,
                     selected: selected,
-                    onTap: _busy
-                        ? null
-                        : () {
-                            setState(() {
-                              if (selected) {
-                                _selectedTagIds.remove(tag.id);
-                              } else {
-                                _selectedTagIds.add(tag.id);
-                              }
-                            });
-                            _onTextChanged();
-                          },
+                    onTap: _busy ? null : toggle,
                   );
                 }).toList(),
         ),
@@ -785,6 +821,31 @@ class _ForumComposerPageState extends State<ForumComposerPage> {
   }
 
   Widget _bodyField() {
+    final decoration = widget.asSidePanel
+        ? AdminForumTheme.fieldDecoration(
+            label: 'Message',
+            hint: 'Write the post body…',
+            alignLabelWithHint: true,
+          )
+        : InputDecoration(
+            labelText: 'Message',
+            alignLabelWithHint: true,
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(PortalTheme.radiusMd),
+            ),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(PortalTheme.radiusMd),
+              borderSide: BorderSide(
+                color: ForumTheme.border.withValues(alpha: 0.9),
+              ),
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(PortalTheme.radiusMd),
+              borderSide: const BorderSide(color: ForumTheme.navy, width: 1.4),
+            ),
+            filled: true,
+            fillColor: Colors.white,
+          );
     return TextFormField(
       controller: _bodyController,
       focusNode: _bodyFocus,
@@ -792,25 +853,7 @@ class _ForumComposerPageState extends State<ForumComposerPage> {
       maxLength: ForumService.bodyMaxLength,
       minLines: widget.asSidePanel ? 10 : 8,
       maxLines: 18,
-      decoration: InputDecoration(
-        labelText: 'Message',
-        alignLabelWithHint: true,
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(PortalTheme.radiusMd),
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(PortalTheme.radiusMd),
-          borderSide: BorderSide(
-            color: ForumTheme.border.withValues(alpha: 0.9),
-          ),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(PortalTheme.radiusMd),
-          borderSide: const BorderSide(color: ForumTheme.navy, width: 1.4),
-        ),
-        filled: true,
-        fillColor: Colors.white,
-      ),
+      decoration: decoration,
       validator: (v) {
         final t = (v ?? '').trim();
         if (t.isEmpty) return 'Message is required';
@@ -827,27 +870,37 @@ class _ForumComposerPageState extends State<ForumComposerPage> {
   }
 
   Widget _draftRestoredNote() {
+    final admin = widget.asSidePanel;
+    final accent = admin ? AdminColors.primary : PortalTheme.navy;
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 6, 6, 6),
       decoration: BoxDecoration(
-        color: PortalTheme.navy.withValues(alpha: 0.04),
-        borderRadius: BorderRadius.circular(PortalTheme.radiusMd),
-        border: Border.all(color: PortalTheme.navy.withValues(alpha: 0.08)),
+        color: accent.withValues(alpha: 0.04),
+        borderRadius: BorderRadius.circular(
+          admin ? AdminSurfaces.radiusSm : PortalTheme.radiusMd,
+        ),
+        border: Border.all(color: accent.withValues(alpha: 0.08)),
       ),
       child: Row(
         children: [
-          const Icon(Icons.history_rounded, size: 18, color: PortalTheme.navy),
+          Icon(Icons.history_rounded, size: 18, color: accent),
           const SizedBox(width: 10),
           Expanded(
             child: Text(
               'Draft restored from your last visit.',
-              style: PortalTheme.body.copyWith(fontSize: 13),
+              style: admin
+                  ? const TextStyle(
+                      fontSize: 13,
+                      color: AdminColors.textPrimary,
+                    )
+                  : PortalTheme.body.copyWith(fontSize: 13),
             ),
           ),
           TextButton(
             onPressed: _busy ? null : _discardDraft,
             style: TextButton.styleFrom(
-              foregroundColor: PortalTheme.danger,
+              foregroundColor:
+                  admin ? AdminColors.danger : PortalTheme.danger,
               visualDensity: VisualDensity.compact,
             ),
             child: const Text('Discard draft'),
@@ -890,25 +943,28 @@ class _ForumComposerPageState extends State<ForumComposerPage> {
   };
 
   Widget _visibilityPicker() {
+    final admin = widget.asSidePanel;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text.rich(
           TextSpan(
             children: [
-              const TextSpan(
+              TextSpan(
                 text: 'Visibility',
                 style: TextStyle(
                   fontWeight: FontWeight.w700,
-                  color: ForumTheme.navy,
+                  color: admin ? AdminColors.textPrimary : ForumTheme.navy,
                   fontSize: 13,
                 ),
               ),
               TextSpan(
                 text: ' · $_visibilityDescription',
-                style: const TextStyle(
+                style: TextStyle(
                   fontWeight: FontWeight.w500,
-                  color: ForumTheme.textMuted,
+                  color: admin
+                      ? AdminColors.textSecondary
+                      : ForumTheme.textMuted,
                   fontSize: 12.5,
                   height: 1.35,
                 ),
@@ -926,14 +982,23 @@ class _ForumComposerPageState extends State<ForumComposerPage> {
                 opacity: _visibilityEnabled(option) ? 1 : 0.45,
                 child: IgnorePointer(
                   ignoring: _busy || !_visibilityEnabled(option),
-                  child: ForumTagChip(
-                    label: option.label,
-                    selected: _visibility == option,
-                    onTap: () {
-                      setState(() => _visibility = option);
-                      _onTextChanged();
-                    },
-                  ),
+                  child: admin
+                      ? AdminForumTagChip(
+                          label: option.label,
+                          selected: _visibility == option,
+                          onTap: () {
+                            setState(() => _visibility = option);
+                            _onTextChanged();
+                          },
+                        )
+                      : ForumTagChip(
+                          label: option.label,
+                          selected: _visibility == option,
+                          onTap: () {
+                            setState(() => _visibility = option);
+                            _onTextChanged();
+                          },
+                        ),
                 ),
               ),
           ],

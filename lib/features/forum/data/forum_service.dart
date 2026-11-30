@@ -1268,9 +1268,15 @@ class ForumService {
         .where((id) => id.isNotEmpty)
         .toSet()
         .toList();
-    final counts = await _helpfulCounts(ids);
-    final mine = await _myHelpfulPostIds(ids);
-    final avatars = await _authorAvatars(authorIds);
+    // Run enrichment lookups in parallel — sequential calls made replies feel slow.
+    final enriched = await Future.wait<Object>([
+      _helpfulCounts(ids),
+      _myHelpfulPostIds(ids),
+      _authorAvatars(authorIds),
+    ]);
+    final counts = enriched[0] as Map<String, int>;
+    final mine = enriched[1] as Set<String>;
+    final avatars = enriched[2] as Map<String, String>;
     return rows.map((r) {
       final authorUid = r['author_uid']?.toString() ?? '';
       return ForumPost.fromSupabaseRow(

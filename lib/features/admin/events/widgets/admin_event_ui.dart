@@ -8,7 +8,32 @@ import 'package:alumni_system/features/events/widgets/event_cover.dart';
 import 'package:alumni_system/shared/widgets/admin/admin_badge.dart';
 import 'package:alumni_system/shared/widgets/admin/admin_buttons.dart';
 import 'package:alumni_system/shared/widgets/admin/admin_density.dart';
+import 'package:alumni_system/shared/widgets/admin/admin_dialogs.dart';
+import 'package:alumni_system/shared/widgets/admin/admin_form_layout.dart';
+import 'package:alumni_system/shared/widgets/admin/admin_surface.dart';
 import 'package:alumni_system/shared/widgets/admin/admin_theme.dart';
+
+/// Result of [showAdminEventDateRangeDialog]. Either bound may be null.
+class AdminEventDateRangeSelection {
+  const AdminEventDateRangeSelection({this.from, this.to});
+
+  final DateTime? from;
+  final DateTime? to;
+}
+
+/// Admin date-range filter as a compact modal (start / end + presets).
+Future<AdminEventDateRangeSelection?> showAdminEventDateRangeDialog({
+  required BuildContext context,
+  DateTime? from,
+  DateTime? to,
+}) {
+  return showAdminDialogSurface<AdminEventDateRangeSelection>(
+    context: context,
+    maxWidth: 440,
+    maxHeight: 520,
+    child: _AdminEventDateRangeDialog(from: from, to: to),
+  );
+}
 
 /// Visual chrome for admin Events — reuses [AdminDirectoryTheme] (no second navy).
 abstract final class AdminEventTheme {
@@ -188,6 +213,307 @@ class AdminEventDateRangeChip extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _AdminEventDateRangeDialog extends StatefulWidget {
+  const _AdminEventDateRangeDialog({this.from, this.to});
+
+  final DateTime? from;
+  final DateTime? to;
+
+  @override
+  State<_AdminEventDateRangeDialog> createState() =>
+      _AdminEventDateRangeDialogState();
+}
+
+class _AdminEventDateRangeDialogState extends State<_AdminEventDateRangeDialog> {
+  late DateTime? _from = widget.from;
+  late DateTime? _to = widget.to;
+
+  DateTime get _today {
+    final now = DateTime.now();
+    return DateTime(now.year, now.month, now.day);
+  }
+
+  void _applyPreset({required int startOffsetDays, required int endOffsetDays}) {
+    final start = _today.add(Duration(days: startOffsetDays));
+    final end = _today.add(Duration(days: endOffsetDays));
+    setState(() {
+      _from = start;
+      _to = end;
+    });
+  }
+
+  Future<void> _pickFrom() async {
+    final picked = await DirectoryDateTimePickers.pickDate(
+      context,
+      initialDate: _from ?? _to ?? _today,
+      firstDate: DateTime(2020),
+      lastDate: DateTime(2100),
+      helpText: 'Start date',
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      _from = DateTime(picked.year, picked.month, picked.day);
+      if (_to != null && _to!.isBefore(_from!)) _to = _from;
+    });
+  }
+
+  Future<void> _pickTo() async {
+    final picked = await DirectoryDateTimePickers.pickDate(
+      context,
+      initialDate: _to ?? _from ?? _today,
+      firstDate: DateTime(2020),
+      lastDate: DateTime(2100),
+      helpText: 'End date',
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      _to = DateTime(picked.year, picked.month, picked.day);
+      if (_from != null && _to!.isBefore(_from!)) _from = _to;
+    });
+  }
+
+  String _format(DateTime? d) =>
+      d == null ? 'Select date' : DateFormat('MMM d, yyyy').format(d);
+
+  Widget _dateTile({
+    required String label,
+    required DateTime? value,
+    required VoidCallback onTap,
+    required VoidCallback? onClear,
+  }) {
+    final hasValue = value != null;
+    return Material(
+      color: AdminColors.background,
+      borderRadius: BorderRadius.circular(AdminSurfaces.radiusSm),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(AdminSurfaces.radiusSm),
+        child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(AdminSurfaces.radiusSm),
+            border: Border.all(
+              color: hasValue
+                  ? AdminColors.primary.withValues(alpha: 0.35)
+                  : AdminColors.border,
+            ),
+          ),
+          child: Row(
+            children: [
+              Icon(
+                Icons.calendar_today_outlined,
+                size: 16,
+                color: hasValue ? AdminColors.primary : AdminColors.textSecondary,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      label,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: AdminColors.textSecondary,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      _format(value),
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                        color: hasValue
+                            ? AdminColors.textPrimary
+                            : AdminColors.textMuted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (hasValue && onClear != null)
+                IconButton(
+                  tooltip: 'Clear',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: onClear,
+                  icon: const Icon(Icons.close_rounded, size: 16),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _presetChip(String label, VoidCallback onTap) {
+    return ActionChip(
+      label: Text(label),
+      onPressed: onTap,
+      visualDensity: VisualDensity.compact,
+      side: const BorderSide(color: AdminColors.border),
+      backgroundColor: Colors.white,
+      labelStyle: const TextStyle(
+        fontSize: 12,
+        fontWeight: FontWeight.w600,
+        color: AdminColors.textPrimary,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final summary = (_from == null && _to == null)
+        ? 'No date filter applied'
+        : (_from != null && _to != null)
+        ? DirectoryDateTimePickers.formatDateRange(_from!, _to!)
+        : (_from != null)
+        ? 'From ${DateFormat('MMM d, yyyy').format(_from!)}'
+        : 'Until ${DateFormat('MMM d, yyyy').format(_to!)}';
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 14, 12, 8),
+          child: AdminModalHeader(
+            title: 'Filter by date',
+            subtitle: 'Show events whose date falls in this range.',
+            icon: Icons.date_range_rounded,
+            onClose: () => Navigator.pop(context),
+          ),
+        ),
+        const Divider(height: 1),
+        Flexible(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'Quick ranges',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: AdminColors.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    _presetChip('Today', () => _applyPreset(startOffsetDays: 0, endOffsetDays: 0)),
+                    _presetChip(
+                      'Next 7 days',
+                      () => _applyPreset(startOffsetDays: 0, endOffsetDays: 6),
+                    ),
+                    _presetChip(
+                      'Next 30 days',
+                      () => _applyPreset(startOffsetDays: 0, endOffsetDays: 29),
+                    ),
+                    _presetChip(
+                      'Past 30 days',
+                      () => _applyPreset(startOffsetDays: -29, endOffsetDays: 0),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                const Text(
+                  'Custom range',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: AdminColors.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                _dateTile(
+                  label: 'From',
+                  value: _from,
+                  onTap: _pickFrom,
+                  onClear: _from == null
+                      ? null
+                      : () => setState(() => _from = null),
+                ),
+                const SizedBox(height: 10),
+                _dateTile(
+                  label: 'To',
+                  value: _to,
+                  onTap: _pickTo,
+                  onClear: _to == null ? null : () => setState(() => _to = null),
+                ),
+                const SizedBox(height: 14),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: AdminColors.infoBg,
+                    borderRadius: BorderRadius.circular(AdminSurfaces.radiusSm),
+                    border: Border.all(
+                      color: AdminColors.primary.withValues(alpha: 0.18),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.info_outline_rounded,
+                        size: 16,
+                        color: AdminColors.primary,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          summary,
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                            color: AdminColors.primary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        AdminFormActionsBar(
+          leading: [
+            TextButton(
+              onPressed: () {
+                setState(() {
+                  _from = null;
+                  _to = null;
+                });
+              },
+              style: AdminButtonStyles.ghost(),
+              child: const Text('Clear'),
+            ),
+          ],
+          actions: [
+            OutlinedButton(
+              onPressed: () => Navigator.pop(context),
+              style: AdminButtonStyles.outlined(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(
+                context,
+                AdminEventDateRangeSelection(from: _from, to: _to),
+              ),
+              style: AdminButtonStyles.filled(),
+              child: const Text('Apply'),
+            ),
+          ],
+        ),
+      ],
     );
   }
 }
@@ -522,11 +848,10 @@ class _AdminEventListCardState extends State<AdminEventListCard> {
             AdminEventStatusBadge(event: e),
             AdminEventCategoryBadge(category: e.category),
             if (showCountdown) AdminEventCountdownBadge(daysUntil: daysUntil),
-            if (e.batchYear.trim().isNotEmpty)
-              AdminBadge.neutral(
-                label: 'Batch ${e.batchYear.trim()}',
-                dense: true,
-              ),
+            AdminBadge.neutral(
+              label: e.audienceLabel,
+              dense: true,
+            ),
           ],
         ),
         const SizedBox(height: 6),

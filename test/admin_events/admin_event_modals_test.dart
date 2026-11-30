@@ -34,6 +34,7 @@ AlumniEvent _sampleEvent({
     id: id,
     theme: theme,
     batchYear: batchYear,
+    targetBatchYears: batchYear.trim().isEmpty ? const [] : [batchYear],
     date: date ?? DateTime(2026, 8, 15),
     venue: 'USTP Auditorium',
     status: 'Active',
@@ -258,7 +259,7 @@ void main() {
   });
 
   group('AdminEventEditorDialog', () {
-    testWidgets('validates required fields, shows inline banner, and updates live preview',
+    testWidgets('validates required fields and offers draft plus publish',
         (tester) async {
       tester.view.physicalSize = const Size(1280, 900);
       tester.view.devicePixelRatio = 1;
@@ -279,19 +280,23 @@ void main() {
         ),
       );
       await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
 
       expect(tester.takeException(), isNull);
       expect(find.text('New event'), findsOneWidget);
       expect(find.text('Save draft'), findsOneWidget);
-      expect(find.text('Untitled event'), findsOneWidget);
-      expect(find.textContaining('09/20/2026'), findsWidgets);
+      expect(find.text('Publish'), findsOneWidget);
+      expect(find.text('Preview'), findsNothing);
+      expect(find.text('Untitled event'), findsNothing);
+      expect(find.textContaining('Sep 20, 2026'), findsWidgets);
+      expect(find.text('All batches'), findsWidgets);
 
       await tester.tap(find.text('Save draft'));
       await tester.pump();
 
       expect(find.text('Please fill all required fields'), findsOneWidget);
       expect(
-        find.textContaining('Required before saving: Theme, Batch year'),
+        find.textContaining('Required before saving: Theme, Venue'),
         findsOneWidget,
       );
 
@@ -300,9 +305,8 @@ void main() {
       await tester.pump();
 
       expect(find.text('Tech Founders Meetup'), findsWidgets);
-      expect(find.text('Untitled event'), findsNothing);
       expect(
-        find.textContaining('Required before saving: Batch year'),
+        find.textContaining('Required before saving: Venue'),
         findsOneWidget,
       );
     });
@@ -322,7 +326,11 @@ void main() {
                 child: AdminEventEditorDialog(
                   event: _sampleEvent(
                     agenda: [
-                      const EventAgendaItem(time: '09:00', title: 'Opening Keynote'),
+                      const EventAgendaItem(
+                        time: '09:00',
+                        endTime: '09:30',
+                        title: 'Opening Keynote',
+                      ),
                     ],
                   ),
                 ),
@@ -332,12 +340,16 @@ void main() {
         ),
       );
       await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
 
       expect(tester.takeException(), isNull);
       expect(find.text('Edit event'), findsOneWidget);
       expect(find.text('Save'), findsOneWidget);
+      expect(find.text('Publish'), findsNothing);
       expect(find.text('Engineering Alumni Summit'), findsWidgets);
       expect(find.text('Opening Keynote'), findsOneWidget);
+      expect(find.text('09:00'), findsWidgets);
+      expect(find.text('09:30'), findsWidgets);
 
       final addAgenda = find.text('Add agenda item');
       await tester.ensureVisible(addAgenda);
@@ -345,6 +357,50 @@ void main() {
       await tester.tap(addAgenda);
       await tester.pump();
       expect(find.widgetWithText(TextField, 'Item'), findsNWidgets(2));
+    });
+  });
+
+  group('EventAgendaItem', () {
+    test('serializes optional endTime', () {
+      const item = EventAgendaItem(
+        time: '09:00',
+        endTime: '10:00',
+        title: 'Talk',
+      );
+      expect(item.timeLabel, '09:00 – 10:00');
+      expect(item.toJson(), {
+        'time': '09:00',
+        'title': 'Talk',
+        'endTime': '10:00',
+      });
+      final parsed = EventAgendaItem.fromJson(item.toJson());
+      expect(parsed.endTime, '10:00');
+      expect(
+        EventAgendaItem(time: '09:00', title: 'Talk').toJson().containsKey(
+          'endTime',
+        ),
+        isFalse,
+      );
+    });
+  });
+
+  group('AlumniEvent audience', () {
+    test('empty targets are visible to every batch', () {
+      final event = _sampleEvent().copyWith(
+        batchYear: '',
+        targetBatchYears: const [],
+      );
+      expect(event.isVisibleToYear('2021'), isTrue);
+      expect(event.isVisibleToYear(null), isTrue);
+      expect(event.audienceLabel, 'All batches');
+    });
+
+    test('targeted years filter visibility', () {
+      final event = _sampleEvent().copyWith(
+        targetBatchYears: const ['2021', '2022'],
+      );
+      expect(event.isVisibleToYear('2021'), isTrue);
+      expect(event.isVisibleToYear('2020'), isFalse);
     });
   });
 

@@ -410,7 +410,7 @@ class _BrandMessage extends StatelessWidget {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  'University of Science and Technology of Southern Philippines',
+                  'University of Science and Technology of Southern Philippines - Oroquieta Campus',
                   style: PortalTheme.caption.copyWith(
                     color: Colors.white.withValues(alpha: 0.72),
                     fontSize: 12,

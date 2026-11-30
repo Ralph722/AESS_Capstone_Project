@@ -63,10 +63,36 @@ EventDisplayStatus deriveEventDisplayStatus(
 }
 
 DateTime? _parseHm(String raw, DateTime day) {
-  final parts = raw.split(':');
-  if (parts.length < 2) return null;
-  final h = int.tryParse(parts[0]);
-  final m = int.tryParse(parts[1]);
-  if (h == null || m == null) return null;
-  return DateTime(day.year, day.month, day.day, h, m);
+  final text = raw.trim();
+  if (text.isEmpty) return null;
+
+  final hm24 = RegExp(r'^(\d{1,2}):(\d{2})$').firstMatch(text);
+  if (hm24 != null) {
+    final h = int.tryParse(hm24.group(1)!);
+    final m = int.tryParse(hm24.group(2)!);
+    if (h == null || m == null || h > 23 || m > 59) return null;
+    return DateTime(day.year, day.month, day.day, h, m);
+  }
+
+  final ampm = RegExp(
+    r'^(\d{1,2}):(\d{2})\s*([AaPp])\.?[Mm]\.?$',
+  ).firstMatch(text);
+  if (ampm != null) {
+    var h = int.tryParse(ampm.group(1)!);
+    final m = int.tryParse(ampm.group(2)!);
+    if (h == null || m == null || h < 1 || h > 12 || m > 59) return null;
+    final isPm = ampm.group(3)!.toUpperCase() == 'P';
+    if (h == 12) {
+      h = isPm ? 12 : 0;
+    } else if (isPm) {
+      h += 12;
+    }
+    return DateTime(day.year, day.month, day.day, h, m);
+  }
+
+  return null;
 }
+
+/// True when an Active event's schedule is already over.
+bool isEventFinished(AlumniEvent event, {DateTime? now}) =>
+    deriveEventDisplayStatus(event, now: now) == EventDisplayStatus.finished;

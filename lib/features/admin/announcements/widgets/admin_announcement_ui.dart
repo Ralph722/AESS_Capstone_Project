@@ -409,7 +409,7 @@ class _AnnouncementListCardState extends State<AnnouncementListCard> {
 
   Widget _buildIdentity(Announcement a, {required int maxSnippetLines}) {
     final excerpt = _excerpt;
-    final isUrgent = a.notifyInApp && a.urgent;
+    final isUrgent = a.urgent;
     final isDraft = a.status == AnnouncementStatus.draft;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -438,7 +438,8 @@ class _AnnouncementListCardState extends State<AnnouncementListCard> {
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             AnnouncementStatusChip(status: a.status),
-            AnnouncementPriorityChip(priority: a.priority),
+            if (a.priority == AnnouncementPriority.important)
+              AnnouncementPriorityChip(priority: a.priority),
             if (isUrgent)
               const AdminBadge.warning(
                 label: 'Urgent',

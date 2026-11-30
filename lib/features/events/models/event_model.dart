@@ -1,10 +1,17 @@
+import 'package:alumni_system/core/constants/audience_targeting.dart';
 import 'package:alumni_system/core/constants/event_category_constants.dart';
 import 'package:alumni_system/features/events/models/event_agenda_item.dart';
 
 class AlumniEvent {
   final String id;
   final String theme;
+
+  /// Denormalized display label (synced from [targetBatchYears] on save).
   final String batchYear;
+
+  /// Empty = all batches. Real audience filter for alumni visibility.
+  final List<String> targetBatchYears;
+
   final DateTime date;
   final String venue;
   final String status;
@@ -27,6 +34,7 @@ class AlumniEvent {
     required this.id,
     required this.theme,
     required this.batchYear,
+    this.targetBatchYears = const [],
     required this.date,
     required this.venue,
     required this.status,
@@ -54,6 +62,46 @@ class AlumniEvent {
       venueLatitude!.isFinite &&
       venueLongitude!.isFinite;
 
+  bool get targetsAllBatches =>
+      AudienceTargeting.expandBatchYearTargets(targetBatchYears).isEmpty &&
+      (batchYear.trim().isEmpty ||
+          batchYear.trim().toLowerCase() == 'all batches');
+
+  /// Chip / detail label for the audience.
+  String get audienceLabel {
+    final expanded = AudienceTargeting.expandBatchYearTargets(targetBatchYears);
+    if (expanded.isEmpty) {
+      final legacy = batchYear.trim();
+      if (legacy.isEmpty || legacy.toLowerCase() == 'all batches') {
+        return 'All batches';
+      }
+      return 'Batch $legacy';
+    }
+    // Prefer real YYYY years; fall back to the raw label for legacy junk
+    // like "2" that survived in target_batch_years / batch_year.
+    final formatted = AudienceTargeting.formatBatchYearsForDisplay(
+      expanded.where((y) => RegExp(r'^\d{4}$').hasMatch(y)).toList(),
+    );
+    if (formatted.isNotEmpty) return 'Batch $formatted';
+    final legacy = batchYear.trim();
+    if (legacy.isNotEmpty && legacy.toLowerCase() != 'all batches') {
+      return 'Batch $legacy';
+    }
+    if (expanded.length == 1) return 'Batch ${expanded.first}';
+    return 'All batches';
+  }
+
+  /// Whether an alumnus with [yearDigits] (YYYY) may see this event.
+  bool isVisibleToYear(String? yearDigits) {
+    final targets = targetBatchYears.isNotEmpty
+        ? targetBatchYears
+        : _legacyTargetsFromBatchYear(batchYear);
+    return AudienceTargeting.matchesBatchYears(
+      targetBatchYears: targets,
+      yearDigits: yearDigits,
+    );
+  }
+
   bool get isRegistrationOpen {
     if (cancelled || status == 'Archived' || status == 'Draft') return false;
     if (registrationDeadline == null) return true;
@@ -73,10 +121,15 @@ class AlumniEvent {
 
   /// Create AlumniEvent from Supabase `events` row.
   factory AlumniEvent.fromSupabaseRow(Map<String, dynamic> row) {
+    final batchYear = row['batch_year'] as String? ?? '';
     return AlumniEvent(
       id: row['id']?.toString() ?? '',
       theme: row['theme'] as String? ?? '',
-      batchYear: row['batch_year'] as String? ?? '',
+      batchYear: batchYear,
+      targetBatchYears: _parseTargetBatchYears(
+        row['target_batch_years'],
+        batchYear,
+      ),
       date: _parseDateTime(row['date']),
       venue: row['venue'] as String? ?? '',
       status: row['status'] as String? ?? 'Active',
@@ -101,10 +154,15 @@ class AlumniEvent {
 
   /// Convert AlumniEvent to Supabase row payload.
   Map<String, dynamic> toSupabaseRow() {
+    final targets = List<String>.from(targetBatchYears);
+    final label = targets.isEmpty
+        ? ''
+        : AudienceTargeting.formatBatchYearsForDisplay(targets);
     return {
       'id': id,
       'theme': theme,
-      'batch_year': batchYear,
+      'batch_year': label.isEmpty ? batchYear : label,
+      'target_batch_years': targets,
       'date': date.toUtc().toIso8601String(),
       'venue': venue,
       'status': status,
@@ -124,6 +182,27 @@ class AlumniEvent {
       'venue_latitude': venueLatitude,
       'venue_longitude': venueLongitude,
     };
+  }
+
+  static List<String> _parseTargetBatchYears(dynamic raw, String batchYear) {
+    if (raw is List) {
+      return [
+        for (final item in raw)
+          if (item != null && item.toString().trim().isNotEmpty)
+            item.toString().trim(),
+      ];
+    }
+    return _legacyTargetsFromBatchYear(batchYear);
+  }
+
+  static List<String> _legacyTargetsFromBatchYear(String batchYear) {
+    final raw = batchYear.trim();
+    if (raw.isEmpty || raw.toLowerCase() == 'all batches') return const [];
+    try {
+      return AudienceTargeting.parseBatchYearInput(raw);
+    } on FormatException {
+      return [raw];
+    }
   }
 
   static DateTime _parseDateTime(dynamic value) {
@@ -147,6 +226,7 @@ class AlumniEvent {
     String? id,
     String? theme,
     String? batchYear,
+    List<String>? targetBatchYears,
     DateTime? date,
     String? venue,
     String? status,
@@ -172,6 +252,7 @@ class AlumniEvent {
       id: id ?? this.id,
       theme: theme ?? this.theme,
       batchYear: batchYear ?? this.batchYear,
+      targetBatchYears: targetBatchYears ?? this.targetBatchYears,
       date: date ?? this.date,
       venue: venue ?? this.venue,
       status: status ?? this.status,

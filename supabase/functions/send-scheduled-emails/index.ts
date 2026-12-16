@@ -1,12 +1,11 @@
-// Automated survey emails (assignment notice, weekly reminder, closing
-// warning). Invoked hourly by pg_cron through pg_net
-// (public.scheduled_email_dispatch) with the shared x-dispatch-secret
-// header — the same PUSH_DISPATCH_SECRET that guards send-push.
+// Automated survey emails + event/job queued notification emails.
+// Invoked by pg_cron through pg_net with x-dispatch-secret
+// (PUSH_DISPATCH_SECRET), same as send-push.
 //
-// All selection rules (who is due, caps, dedupe) live in SQL:
-//   claim_scheduled_survey_emails(p_limit)
-//   complete_scheduled_survey_emails(p_results)
-// This function only renders and sends what the claim returns.
+// Survey selection: claim_scheduled_survey_emails / complete_scheduled_survey_emails
+// Event/job selection: claim_queued_notification_emails / complete_queued_notification_emails
+// (send-queued-notification-emails currently crashes on boot in production,
+// so this healthy function drains that queue too.)
 
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
@@ -15,6 +14,7 @@ import {
   brandedEmailHtml,
   brandedEmailText,
   gmailFrom,
+  type BrandedEmailParams,
 } from "../_shared/branded_email.ts";
 
 const corsHeaders = {
@@ -26,11 +26,9 @@ const corsHeaders = {
 
 const DISPATCH_SECRET = Deno.env.get("PUSH_DISPATCH_SECRET") ?? "";
 const ORIGIN = "https://ustp-aess.web.app";
-// Keep small enough that SMTP send + complete finishes inside the
-// scheduled_email_dispatch pg_net timeout (55s).
 const BATCH = 12;
 
-type ClaimedEmail = {
+type ClaimedSurveyEmail = {
   delivery_id: string;
   assignment_id: string;
   user_id: string;
@@ -42,6 +40,21 @@ type ClaimedEmail = {
   close_at: string | null;
   kind: "assigned" | "weekly" | "closing_1d" | "closing_3d";
 };
+
+type ClaimedQueuedEmail = {
+  delivery_id: string;
+  user_id: string;
+  email: string;
+  display_name: string;
+  title: string;
+  message: string;
+  action_path: string;
+  action_label: string;
+  preference_type: string;
+  kind: string;
+};
+
+type Transporter = ReturnType<typeof nodemailer.createTransport>;
 
 serve(async (req) => {
   if (req.method === "OPTIONS") {
@@ -65,59 +78,22 @@ serve(async (req) => {
   });
 
   try {
-    const { data, error } = await supabase.rpc(
-      "claim_scheduled_survey_emails",
-      { p_limit: BATCH },
-    );
-    if (error) throw new Error(`claim failed: ${error.message}`);
-    const claimed = (data ?? []) as ClaimedEmail[];
-    if (claimed.length === 0) {
-      return json({ ok: true, claimed: 0, sent: 0, failed: 0 });
-    }
-
     const { from, user, pass } = gmailFrom();
     const transporter = nodemailer.createTransport({
       service: "gmail",
       auth: { user, pass },
     });
 
-    const results: { id: string; ok: boolean; error?: string }[] = [];
-    // Sequential: Gmail SMTP is happiest without parallel bursts, and the
-    // batch cap keeps us far under the daily sending limit.
-    for (const item of claimed) {
-      try {
-        const mail = renderEmail(item);
-        await transporter.sendMail({
-          from,
-          to: item.email,
-          subject: mail.title,
-          text: brandedEmailText(mail),
-          html: brandedEmailHtml(mail),
-        });
-        results.push({ id: item.delivery_id, ok: true });
-      } catch (e) {
-        results.push({
-          id: item.delivery_id,
-          ok: false,
-          error: e instanceof Error ? e.message : String(e),
-        });
-      }
-    }
+    const survey = await sendSurveyBatch(supabase, transporter, from);
+    const queued = await sendQueuedBatch(supabase, transporter, from);
 
-    const { error: completeError } = await supabase.rpc(
-      "complete_scheduled_survey_emails",
-      { p_results: results },
-    );
-    if (completeError) {
-      throw new Error(`complete failed: ${completeError.message}`);
-    }
-
-    const sent = results.filter((r) => r.ok).length;
     return json({
       ok: true,
-      claimed: claimed.length,
-      sent,
-      failed: results.length - sent,
+      claimed: survey.claimed + queued.claimed,
+      sent: survey.sent + queued.sent,
+      failed: survey.failed + queued.failed,
+      survey,
+      queued,
     });
   } catch (error) {
     return json(
@@ -127,7 +103,102 @@ serve(async (req) => {
   }
 });
 
-function renderEmail(item: ClaimedEmail) {
+async function sendSurveyBatch(
+  supabase: ReturnType<typeof createClient>,
+  transporter: Transporter,
+  from: string,
+) {
+  const { data, error } = await supabase.rpc("claim_scheduled_survey_emails", {
+    p_limit: BATCH,
+  });
+  if (error) throw new Error(`survey claim failed: ${error.message}`);
+  const claimed = (data ?? []) as ClaimedSurveyEmail[];
+  if (claimed.length === 0) {
+    return { claimed: 0, sent: 0, failed: 0 };
+  }
+
+  const results: { id: string; ok: boolean; error?: string }[] = [];
+  for (const item of claimed) {
+    try {
+      const mail = renderSurveyEmail(item);
+      await transporter.sendMail({
+        from,
+        to: item.email,
+        subject: mail.title,
+        text: brandedEmailText(mail),
+        html: brandedEmailHtml(mail),
+      });
+      results.push({ id: item.delivery_id, ok: true });
+    } catch (e) {
+      results.push({
+        id: item.delivery_id,
+        ok: false,
+        error: e instanceof Error ? e.message : String(e),
+      });
+    }
+  }
+
+  const { error: completeError } = await supabase.rpc(
+    "complete_scheduled_survey_emails",
+    { p_results: results },
+  );
+  if (completeError) {
+    throw new Error(`survey complete failed: ${completeError.message}`);
+  }
+
+  const sent = results.filter((r) => r.ok).length;
+  return { claimed: claimed.length, sent, failed: results.length - sent };
+}
+
+async function sendQueuedBatch(
+  supabase: ReturnType<typeof createClient>,
+  transporter: Transporter,
+  from: string,
+) {
+  const { data, error } = await supabase.rpc(
+    "claim_queued_notification_emails",
+    { p_limit: BATCH },
+  );
+  if (error) throw new Error(`queued claim failed: ${error.message}`);
+  const claimed = (data ?? []) as ClaimedQueuedEmail[];
+  if (claimed.length === 0) {
+    return { claimed: 0, sent: 0, failed: 0 };
+  }
+
+  const results: { id: string; ok: boolean; error?: string }[] = [];
+  for (const item of claimed) {
+    try {
+      const mail = renderQueuedEmail(item);
+      await transporter.sendMail({
+        from,
+        to: item.email,
+        subject: mail.title,
+        text: brandedEmailText(mail),
+        html: brandedEmailHtml(mail),
+      });
+      results.push({ id: item.delivery_id, ok: true });
+    } catch (e) {
+      results.push({
+        id: item.delivery_id,
+        ok: false,
+        error: e instanceof Error ? e.message : String(e),
+      });
+    }
+  }
+
+  const { error: completeError } = await supabase.rpc(
+    "complete_queued_notification_emails",
+    { p_results: results },
+  );
+  if (completeError) {
+    throw new Error(`queued complete failed: ${completeError.message}`);
+  }
+
+  const sent = results.filter((r) => r.ok).length;
+  return { claimed: claimed.length, sent, failed: results.length - sent };
+}
+
+function renderSurveyEmail(item: ClaimedSurveyEmail): BrandedEmailParams {
   const title = item.survey_title.trim() || "USTP alumni survey";
   const actionUrl = `${ORIGIN}/${item.is_ched ? "tracer" : "surveys"}/${item.survey_id}`;
   const actionLabel = item.is_ched
@@ -185,6 +256,38 @@ function renderEmail(item: ClaimedEmail) {
         deadlineText,
       };
   }
+}
+
+function renderQueuedEmail(item: ClaimedQueuedEmail): BrandedEmailParams {
+  const path = (item.action_path || "").replace(/^\/+/, "");
+  const actionUrl = path ? `${ORIGIN}/${path}` : ORIGIN;
+  const kind = item.kind || "";
+  let deadlineText: string | null = null;
+  if (kind === "job_deadline_3d") {
+    deadlineText = "Application deadline in 3 days.";
+  } else if (kind === "job_deadline_1d") {
+    deadlineText = "Application deadline tomorrow.";
+  } else if (kind === "reminder_1d") {
+    deadlineText = "This event is tomorrow.";
+  } else if (kind === "reminder_0d") {
+    deadlineText = "This event is today.";
+  }
+
+  let message = item.message || "";
+  if (kind === "job_recommended") {
+    message = message.includes("matches your program")
+      ? message
+      : `${message}\n\nThis opportunity was matched to your program.`;
+  }
+
+  return {
+    userName: item.display_name || "Alumni",
+    title: item.title || "AESS-USTP update",
+    message,
+    actionUrl,
+    actionLabel: item.action_label || "Open AESS-USTP",
+    deadlineText,
+  };
 }
 
 function formatManilaDate(iso: string): string {

@@ -145,7 +145,7 @@ class AlumniEvent {
           ? _parseDateTime(row['registration_deadline'])
           : null,
       agenda: EventAgendaItem.listFromJson(row['agenda']),
-      viewsCount: row['views_count'] as int? ?? 0,
+      viewsCount: (row['views_count'] as num?)?.toInt() ?? 0,
       cancelled: row['cancelled'] as bool? ?? false,
       venueLatitude: _parseDouble(row['venue_latitude']),
       venueLongitude: _parseDouble(row['venue_longitude']),
@@ -177,7 +177,8 @@ class AlumniEvent {
       'capacity': capacity,
       'registration_deadline': registrationDeadline?.toUtc().toIso8601String(),
       'agenda': agenda.map((e) => e.toJson()).toList(),
-      'views_count': viewsCount,
+      // views_count is server-owned (increment_event_views); omit so upserts
+      // cannot reset engagement counters.
       'cancelled': cancelled,
       'venue_latitude': venueLatitude,
       'venue_longitude': venueLongitude,

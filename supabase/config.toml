@@ -423,6 +423,10 @@ verify_jwt = false
 [functions.send-survey-reminder-sms]
 verify_jwt = false
 
+# Event/job publish + reminder emails (aess-email-event-job cron).
+[functions.send-queued-notification-emails]
+verify_jwt = false
+
 [analytics]
 enabled = true
 port = 54327

@@ -347,22 +347,21 @@ class EventService {
     );
   }
 
+  /// Session-scoped view debounce (avoids repeat RPCs when reopening details).
+  static final Set<String> _viewedThisSession = <String>{};
+
+  /// Records a unique portal view (server: once per auth user per event).
   Future<void> incrementViews(String eventId) async {
+    if (eventId.isEmpty || _viewedThisSession.contains(eventId)) return;
+    _viewedThisSession.add(eventId);
     try {
-      final row = await _supabase
-          .from('events')
-          .select('views_count')
-          .eq('id', eventId)
-          .maybeSingle();
-      final current = (row?['views_count'] as int?) ?? 0;
-      await _supabase
-          .from('events')
-          .update({
-            'views_count': current + 1,
-            'updated_at': DateTime.now().toUtc().toIso8601String(),
-          })
-          .eq('id', eventId);
-    } catch (_) {}
+      await _supabase.rpc(
+        'increment_event_views',
+        params: {'p_event_id': eventId},
+      );
+    } catch (_) {
+      _viewedThisSession.remove(eventId);
+    }
   }
 
   Stream<List<AlumniEvent>> getActiveEventsStream() {

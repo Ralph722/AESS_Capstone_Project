@@ -230,6 +230,31 @@ class MessageRepository {
           }(),
         );
       }
+
+      // Roster mirrors directory Last active / tracer (not in get_public_profiles).
+      if (result.isNotEmpty) {
+        final rosterRows = await _supabase
+            .from('alumni_members')
+            .select('auth_uid, last_active_at, tracer_profile_complete')
+            .inFilter('auth_uid', result.keys.toList());
+        for (final row in rosterRows) {
+          final authUid = row['auth_uid']?.toString();
+          if (authUid == null) continue;
+          final existing = result[authUid];
+          if (existing == null) continue;
+          result[authUid] = UserProfileLite(
+            displayName: existing.displayName,
+            email: existing.email,
+            program: existing.program,
+            batch: existing.batch,
+            avatarUrl: existing.avatarUrl,
+            tracerComplete: row['tracer_profile_complete'] == true,
+            lastActive: row['last_active_at'] != null
+                ? parseMessageDateTime(row['last_active_at'])
+                : null,
+          );
+        }
+      }
     } catch (_) {}
     return result;
   }

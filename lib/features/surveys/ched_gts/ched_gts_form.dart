@@ -1274,6 +1274,15 @@ class _ItemCard extends StatelessWidget {
           onChanged: onChanged,
         );
       case ChedGtsFieldType.single:
+        if (item.id == 'ched_20') {
+          return _LineOfBusinessDropdownField(
+            options: item.options,
+            value: value?.toString(),
+            required: item.required,
+            readOnly: readOnly,
+            onChanged: onChanged,
+          );
+        }
         final chips = item.options.map((opt) {
           final selected = value?.toString() == opt;
           return ChoiceChip(
@@ -1302,7 +1311,7 @@ class _ItemCard extends StatelessWidget {
           );
         }).toList();
 
-        final isScrollable = item.id == 'ched_20' || item.id == 'ched_28';
+        final isScrollable = item.id == 'ched_28';
         if (isScrollable) {
           return _VisibleHorizontalScroll(
             child: Column(
@@ -1379,6 +1388,316 @@ class _ItemCard extends StatelessWidget {
           onChanged: onChanged,
         );
     }
+  }
+}
+
+/// Compact dropdown-styled selector for Q20 (Major line of business) that opens
+/// a searchable modal sheet so respondents don't have to scroll through all 18
+/// options inline.
+class _LineOfBusinessDropdownField extends StatelessWidget {
+  const _LineOfBusinessDropdownField({
+    required this.options,
+    required this.value,
+    required this.required,
+    required this.readOnly,
+    required this.onChanged,
+  });
+
+  final List<String> options;
+  final String? value;
+  final bool required;
+  final bool readOnly;
+  final ValueChanged<String> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final selected = value?.trim() ?? '';
+    final hasValue = selected.isNotEmpty;
+    final displayText = hasValue
+        ? selected
+        : (readOnly ? 'None recorded' : 'Select line of business');
+
+    return InkWell(
+      onTap: readOnly
+          ? null
+          : () async {
+              final picked = await _showLineOfBusinessPicker(
+                context: context,
+                options: options,
+                selected: hasValue ? selected : null,
+              );
+              if (picked != null) {
+                onChanged(picked);
+              }
+            },
+      borderRadius: BorderRadius.circular(PortalTheme.radiusMd),
+      child: InputDecorator(
+        decoration:
+            _portalFieldDecoration(
+              label: required
+                  ? 'Major line of business *'
+                  : 'Major line of business',
+              icon: Icons.business_outlined,
+              readOnly: readOnly,
+            ).copyWith(
+              suffixIcon: readOnly
+                  ? null
+                  : const Icon(
+                      Icons.keyboard_arrow_down_rounded,
+                      color: PortalTheme.textSecondary,
+                    ),
+            ),
+        child: Text(
+          displayText,
+          softWrap: true,
+          style: PortalTheme.body.copyWith(
+            color: hasValue ? PortalTheme.textPrimary : PortalTheme.textMuted,
+            height: 1.35,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+Future<String?> _showLineOfBusinessPicker({
+  required BuildContext context,
+  required List<String> options,
+  String? selected,
+}) {
+  return showModalBottomSheet<String>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: PortalTheme.card,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(
+        top: Radius.circular(PortalTheme.radius2xl),
+      ),
+    ),
+    builder: (ctx) =>
+        _LineOfBusinessPickerSheet(options: options, selected: selected),
+  );
+}
+
+class _LineOfBusinessPickerSheet extends StatefulWidget {
+  const _LineOfBusinessPickerSheet({required this.options, this.selected});
+
+  final List<String> options;
+  final String? selected;
+
+  @override
+  State<_LineOfBusinessPickerSheet> createState() =>
+      _LineOfBusinessPickerSheetState();
+}
+
+class _LineOfBusinessPickerSheetState
+    extends State<_LineOfBusinessPickerSheet> {
+  late final TextEditingController _query;
+  late List<String> _filtered;
+
+  @override
+  void initState() {
+    super.initState();
+    _query = TextEditingController();
+    _filtered = List.of(widget.options);
+  }
+
+  @override
+  void dispose() {
+    _query.dispose();
+    super.dispose();
+  }
+
+  void _filter(String q) {
+    final needle = q.trim().toLowerCase();
+    setState(() {
+      _filtered = needle.isEmpty
+          ? List.of(widget.options)
+          : widget.options
+                .where((o) => o.toLowerCase().contains(needle))
+                .toList();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bottom = MediaQuery.viewInsetsOf(context).bottom;
+    final hasOthersOption = widget.options.contains(
+      ChedGtsBuiltin.othersSpecify,
+    );
+
+    return Padding(
+      padding: EdgeInsets.only(bottom: bottom),
+      child: SafeArea(
+        top: false,
+        child: SizedBox(
+          height: MediaQuery.sizeOf(context).height * 0.72,
+          child: Column(
+            children: [
+              const SizedBox(height: 10),
+              Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: PortalTheme.borderStrong,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 14, 12, 8),
+                child: Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'Major line of business',
+                        style: PortalTheme.pageTitle,
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Close',
+                      onPressed: () => Navigator.pop(context),
+                      icon: const Icon(Icons.close_rounded, size: 20),
+                      color: PortalTheme.textSecondary,
+                      style: IconButton.styleFrom(
+                        backgroundColor: PortalTheme.surfaceMuted,
+                        fixedSize: const Size(36, 36),
+                        minimumSize: const Size(36, 36),
+                        padding: EdgeInsets.zero,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: TextField(
+                  controller: _query,
+                  onChanged: _filter,
+                  decoration:
+                      _portalFieldDecoration(
+                        label: 'Search line of business',
+                        hint: 'Type to filter…',
+                        icon: Icons.search_rounded,
+                      ).copyWith(
+                        suffixIcon: _query.text.isEmpty
+                            ? null
+                            : IconButton(
+                                tooltip: 'Clear search',
+                                icon: const Icon(
+                                  Icons.clear_rounded,
+                                  size: 18,
+                                  color: PortalTheme.textSecondary,
+                                ),
+                                onPressed: () {
+                                  _query.clear();
+                                  _filter('');
+                                },
+                              ),
+                      ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Expanded(
+                child: _filtered.isEmpty
+                    ? Center(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 24),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Text(
+                                'No matching line of business',
+                                style: PortalTheme.bodySecondary,
+                                textAlign: TextAlign.center,
+                              ),
+                              if (hasOthersOption) ...[
+                                const SizedBox(height: 12),
+                                OutlinedButton(
+                                  onPressed: () => Navigator.pop(
+                                    context,
+                                    ChedGtsBuiltin.othersSpecify,
+                                  ),
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: PortalTheme.navy,
+                                    side: const BorderSide(
+                                      color: PortalTheme.navy,
+                                    ),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(
+                                        PortalTheme.radiusMd,
+                                      ),
+                                    ),
+                                  ),
+                                  child: const Text(
+                                    'Select "Others, please specify"',
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      )
+                    : ListView.separated(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        itemCount: _filtered.length,
+                        separatorBuilder: (_, _) => Divider(
+                          height: 1,
+                          thickness: 1,
+                          color: PortalTheme.border.withValues(alpha: 0.6),
+                        ),
+                        itemBuilder: (context, index) {
+                          final option = _filtered[index];
+                          final isSelected = option == widget.selected;
+                          return Material(
+                            color: isSelected
+                                ? PortalTheme.navy.withValues(alpha: 0.06)
+                                : Colors.transparent,
+                            child: InkWell(
+                              onTap: () => Navigator.pop(context, option),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 20,
+                                  vertical: 14,
+                                ),
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        option,
+                                        softWrap: true,
+                                        style: PortalTheme.body.copyWith(
+                                          fontSize: 14.5,
+                                          height: 1.35,
+                                          fontWeight: isSelected
+                                              ? FontWeight.w700
+                                              : FontWeight.w500,
+                                          color: isSelected
+                                              ? PortalTheme.navy
+                                              : PortalTheme.textPrimary,
+                                        ),
+                                      ),
+                                    ),
+                                    if (isSelected) ...[
+                                      const SizedBox(width: 12),
+                                      const Icon(
+                                        Icons.check_rounded,
+                                        size: 18,
+                                        color: PortalTheme.navy,
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }
 
